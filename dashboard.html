@@ -19,7 +19,7 @@
     <!-- Bootstrap CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <!-- Styles -->
-    <link rel="stylesheet" href="style.css?v=8">
+    <link rel="stylesheet" href="style.css?v=10">
     <link rel="icon" href="images/favicon.png" type="image/png">
 </head>
 
@@ -138,7 +138,7 @@
                         </a>
                     </li>
                     <li class="sidebar-item">
-                        <a href="#" class="sidebar-link" data-target="Favorites">
+                        <a href="#" class="sidebar-link" data-target="bookmarks">
                             <span class="sidebar-icon"><img src="images/svg/dashboard/favorites.svg" alt="Favorites"></span>
                             FAVORITES
                         </a>
@@ -243,7 +243,7 @@
                         </div>
                     </div>
                     
-                    <div class="chart-container" style="position: relative; height: 500px; width: 100%;">
+                    <div class="chart-container">
                         <canvas id="visitsChart"></canvas>
                     </div>
 
@@ -263,9 +263,9 @@
             <!-- Account Details Section -->
             <div id="section-account" class="dashboard-section-content" style="display: none;">
                 <h1 class="greeting-title-dash mb-4">Account Details</h1>
-                <div class="bg-white border-0 shadow-sm rounded-4 p-4 mb-4">
+                <div class="bg-white border-0 shadow-sm rounded-4 p-3 p-md-4 mb-4">
                     <form id="dash-account-form">
-                        <div class="row g-4">
+                        <div class="row g-3 g-md-4">
                             <div class="col-md-6">
                                 <label class="form-label" style="font-family: 'Poppins', sans-serif; font-size: 14px; color: var(--sage-green); font-weight: 500;">First Name</label>
                                 <input type="text" id="dash-fname" class="form-control p-3 rounded-3" style="border: 1px solid #e5e5e5; background-color: #fcfcfc;">
@@ -280,8 +280,8 @@
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label" style="font-family: 'Poppins', sans-serif; font-size: 14px; color: var(--sage-green); font-weight: 500;">Phone Number</label>
-                                <div class="d-flex gap-2">
-                                    <select id="dash-country-code" class="form-control p-3 rounded-3" style="width:120px; border: 1px solid #e5e5e5; background-color: #fcfcfc;">
+                                <div class="d-flex gap-2 dash-phone-group">
+                                    <select id="dash-country-code" class="form-control p-3 rounded-3 dash-phone-code" style="border: 1px solid #e5e5e5; background-color: #fcfcfc;">
                                         <option value="+27">🇿🇦 +27</option>
                                         <option value="+1">🇺🇸 +1</option>
                                         <option value="+44">🇬🇧 +44</option>
@@ -300,7 +300,7 @@
                             </div>
 
                             <div class="col-12 mt-4">
-                                <button type="submit" class="btn text-white px-5 py-2 rounded-pill" style="background-color: var(--sage-green); font-weight: 500;">Save Changes</button>
+                                <button type="submit" class="btn text-white px-5 py-2 rounded-pill dash-save-btn" style="background-color: var(--sage-green); font-weight: 500;">Save Changes</button>
                             </div>
                         </div>
                     </form>
@@ -309,7 +309,7 @@
 
             <!-- Listings Section -->
             <div id="section-listings" class="dashboard-section-content" style="display: none;">
-                <div class="d-flex justify-content-between align-items-center mb-4">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
                     <h1 class="greeting-title-dash mb-0">My Listings</h1>
                     <a href="#" class="btn-list-attire-dash text-decoration-none">Add New Listing</a>
                 </div>
@@ -330,9 +330,9 @@
             <!-- Messages Section -->
             <div id="section-messages" class="dashboard-section-content" style="display: none;">
                 <h1 class="greeting-title-dash mb-4">Messages Inbox</h1>
-                <div class="row rounded-4 shadow-sm overflow-hidden bg-white border" style="height: 550px;">
+                <div class="row mx-0 rounded-4 shadow-sm overflow-hidden bg-white border dash-messages-box">
                     <!-- Left: Chat List -->
-                    <div class="col-md-4 border-end pe-0 h-100 d-flex flex-column" style="background-color: #fcfcfc;">
+                    <div class="col-md-4 p-0 border-end dash-chats-sidebar d-flex flex-column" style="background-color: #fcfcfc;">
                         <div class="p-3 border-bottom bg-white d-flex justify-content-between align-items-center">
                             <h5 class="mb-0 fw-bold" style="color: var(--sage-green); font-family: 'Playfair Display', serif; font-size: 18px;">Conversations</h5>
                         </div>
@@ -342,29 +342,29 @@
                         </div>
                     </div>
                     <!-- Right: Active Chat Window -->
-                    <div class="col-md-8 ps-0 h-100 d-flex flex-column">
-                        <div id="active-chat-container" class="h-100 d-flex flex-column d-none">
-                            <div class="p-3 border-bottom d-flex justify-content-between align-items-center bg-white">
-                                <div>
-                                    <h6 class="mb-0 fw-bold" id="chat-buyer-name" style="color: var(--sage-green);">Naledi</h6>
-                                    <span class="text-muted small" id="chat-product-title" style="font-size: 12px;">Product Title</span>
+                    <div class="col-md-8 p-0 dash-chat-window d-flex flex-column">
+                        <div id="active-chat-container" class="flex-grow-1 d-flex flex-column d-none">
+                            <div class="p-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2 bg-white">
+                                <div class="min-w-0">
+                                    <h6 class="mb-0 fw-bold text-truncate" id="chat-buyer-name" style="color: var(--sage-green);">Naledi</h6>
+                                    <span class="text-muted small d-block text-truncate" id="chat-product-title" style="font-size: 12px;">Product Title</span>
                                 </div>
-                                <div class="d-flex align-items-center gap-2">
+                                <div class="d-flex align-items-center gap-2 flex-wrap">
                                     <button class="btn btn-sm btn-outline-gold rounded-pill px-3 py-1 fw-500" id="seller-deal-status-btn" style="border: 1px solid var(--gold); color: var(--gold); font-size: 12px;" disabled><i class="fa-solid fa-clock me-1"></i> Awaiting Buyer Checkout</button>
                                     <span class="badge bg-success rounded-pill px-2">Online</span>
                                 </div>
                             </div>
-                            <div class="flex-grow-1 p-3 overflow-auto d-flex flex-column gap-2" id="dashboard-chat-messages" style="background-color: #fafafa; max-height: 380px;">
+                            <div class="flex-grow-1 p-3 overflow-auto d-flex flex-column gap-2 dash-chat-messages" id="dashboard-chat-messages">
                                 <!-- Messages pop dynamically -->
                             </div>
                             <div class="p-3 border-top bg-white mt-auto">
                                 <div class="input-group">
-                                    <input type="text" class="form-control rounded-pill-start border-end-0 p-3" id="dash-chat-input" placeholder="Type a message..." style="box-shadow: none; border: 1px solid #e5e5e5; font-size: 14px;">
+                                    <input type="text" class="form-control rounded-pill-start border-end-0 p-2 p-md-3" id="dash-chat-input" placeholder="Type a message..." style="box-shadow: none; border: 1px solid #e5e5e5; font-size: 14px;">
                                     <button class="btn border border-start-0 rounded-pill-end px-4" type="button" id="dash-chat-send-btn" style="background-color: var(--sage-green); color: white;"><i class="fa-solid fa-paper-plane"></i></button>
                                 </div>
                             </div>
                         </div>
-                        <div id="no-chat-selected" class="h-100 d-flex flex-column align-items-center justify-content-center text-muted p-5 bg-white">
+                        <div id="no-chat-selected" class="flex-grow-1 d-flex flex-column align-items-center justify-content-center text-muted p-4 p-md-5 bg-white">
                             <i class="fa-regular fa-comments fa-3x mb-3 text-secondary" style="color: var(--sage-green) !important; opacity: 0.5;"></i>
                             <h5 style="font-family: 'Playfair Display', serif; font-size: 20px; color: var(--sage-green);">Your Inbox</h5>
                             <p class="small text-center text-muted mb-0">Select a conversation to start chatting. When buyers contact you through your listing details page, their messages will show up here.</p>
@@ -611,6 +611,6 @@
         </div>
     </div>
     
-    <script src="frontend-api.js?v=22"></script>
+    <script src="frontend-api.js?v=24"></script>
 </body>
 </html>

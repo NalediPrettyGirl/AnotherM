@@ -675,7 +675,7 @@ async function loadDashboardListings() {
         }
         
         const productHtml = `
-            <div class="col-sm-6 col-md-4 col-lg-3">
+            <div class="col-sm-6 col-lg-4 col-xl-3">
                 <div class="bg-white d-flex flex-column h-100 border-0 shadow-sm rounded-4 overflow-hidden position-relative">
                     <span class="badge ${badgeColor} position-absolute top-0 end-0 m-3 z-3">${badgeText}</span>
                     <div style="height: 200px; overflow: hidden; background-color: #f8f9fa;">
@@ -1847,6 +1847,14 @@ document.addEventListener('DOMContentLoaded', () => {
                         section.style.display = 'none';
                     }
                 });
+
+                if (targetId === 'messages') {
+                    loadDashboardChats();
+                    startInboxPolling('dashboard');
+                } else {
+                    stopChatPolling();
+                    stopInboxPolling();
+                }
             });
         });
         
@@ -2084,33 +2092,18 @@ async function loadProductDetails() {
     const chatMessages = document.getElementById('chat-messages');
     const chatInput = document.getElementById('chat-input-text');
     const chatSendBtn = document.getElementById('chat-send-btn');
-    
-    function addChatMessage(msg, type) {
-        if (!msg.trim()) return;
-        const msgDiv = document.createElement('div');
-        msgDiv.style.maxWidth = '80%';
-        msgDiv.style.padding = '8px 12px';
-        msgDiv.style.borderRadius = '15px';
-        msgDiv.style.fontSize = '14px';
-        
-        if (type === 'sent') {
-            msgDiv.style.backgroundColor = 'var(--sage-green)';
-            msgDiv.style.color = 'white';
-            msgDiv.style.alignSelf = 'flex-end';
-            msgDiv.style.borderBottomRightRadius = '4px';
-        } else {
-            msgDiv.style.backgroundColor = '#f1f1f1';
-            msgDiv.style.color = '#333';
-            msgDiv.style.alignSelf = 'flex-start';
-            msgDiv.style.borderBottomLeftRadius = '4px';
-        }
-        
-        msgDiv.innerText = msg;
-        chatMessages.appendChild(msgDiv);
-        chatMessages.scrollTop = chatMessages.scrollHeight;
-    }
 
     let currentThreadId = null;
+
+    const activateProductChatUI = (chatThread) => {
+        if (!chatThread || !chatInterface || !chatMessages) return;
+        currentThreadId = chatThread.id;
+        syncChatCache(chatThread);
+        if (contactForm) contactForm.style.display = 'none';
+        chatInterface.style.display = 'flex';
+        renderChatMessagesList(chatMessages, chatThread.messages || [], 'buyer', true);
+        startChatPolling(currentThreadId, 'buyer', 'chat-messages');
+    };
 
     // Handle Contact Seller section based on login status
     const contactSection = document.querySelector('.contact-seller-section');
@@ -2126,37 +2119,66 @@ async function loadProductDetails() {
                     <a href="login.html" class="btn btn-outline-gold rounded-pill px-4 btn-sm" style="font-size: 13px; font-weight: 500;">Sign In / Register</a>
                 </div>
             `;
-        } else if (contactForm) {
-            // Logged in: Hide name, email, phone input fields because we already have them!
-            const inputs = contactForm.querySelectorAll('input');
-            inputs.forEach(input => {
-                const parent = input.closest('.form-group');
-                if (parent) {
-                    parent.style.display = 'none';
-                    // Remove required attribute so HTML5 form validator doesn't block submit
-                    input.removeAttribute('required');
+        } else if (product.sellerId && Number(product.sellerId) === Number(state.user.id)) {
+            if (contactForm) contactForm.style.display = 'none';
+            if (chatInterface) chatInterface.style.display = 'none';
+            const ownerBanner = document.createElement('div');
+            ownerBanner.className = 'p-4 border rounded-4 text-center bg-white shadow-sm mt-3';
+            ownerBanner.innerHTML = `
+                <i class="fa-solid fa-store fa-2x mb-2" style="color: var(--sage-green);"></i>
+                <h6 class="fw-bold mb-1" style="font-family: 'Playfair Display', serif; color: var(--sage-green);">This is Your Listing</h6>
+                <p class="small text-muted mb-3">Buyer messages for this item appear in your Dashboard Inbox.</p>
+                <a href="dashboard.html" class="btn btn-outline-gold rounded-pill px-4 btn-sm">Go to Dashboard</a>
+            `;
+            contactSection.appendChild(ownerBanner);
+        } else {
+            if (contactForm) {
+                // Logged in: Hide name, email, phone input fields because we already have them!
+                const inputs = contactForm.querySelectorAll('input');
+                inputs.forEach(input => {
+                    const parent = input.closest('.form-group');
+                    if (parent) {
+                        parent.style.display = 'none';
+                        input.removeAttribute('required');
+                    }
+                });
+            }
+
+            // Resume existing chat conversation if buyer already contacted seller about this listing
+            apiFetch('/chats').then(serverChats => {
+                if (!Array.isArray(serverChats)) return;
+                syncChatCache(serverChats, true);
+                const existing = serverChats.find(c =>
+                    String(c.productId ?? c.product) === String(productId) && isBuyerForChat(c)
+                );
+                if (existing) {
+                    activateProductChatUI(existing);
                 }
-            });
+            }).catch(() => {});
         }
     }
 
-    if (contactForm && chatInterface && state.user) {
-        contactForm.addEventListener('submit', (e) => {
+    if (contactForm && chatInterface && state.user && Number(product.sellerId) !== Number(state.user.id)) {
+        contactForm.addEventListener('submit', async (e) => {
             e.preventDefault();
-            const nameVal = state.user.name;
-            const emailVal = state.user.email;
-            const phoneVal = state.user.phone || '';
+            const nameVal = `${state.user.name || ''} ${state.user.surname || ''}`.trim() || state.user.username || 'Buyer';
+            const emailVal = state.user.email || '';
+            const phoneVal = state.user.whatsapp || state.user.phone || '';
             const initialMsgEl = document.getElementById('initial-chat-message');
             const initialMsg = initialMsgEl ? initialMsgEl.value.trim() : '';
-            
+
             if (initialMsg.length < 5) {
                 return alert('Message must be at least 5 characters long.');
             }
-            
-            currentThreadId = `chat_${productId}_${Date.now()}`;
-            
-            const chatThread = {
-                id: currentThreadId,
+
+            const submitBtn = contactForm.querySelector('button[type="submit"]');
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Starting Chat...';
+            }
+
+            const payload = {
+                id: `chat_${productId}_${Date.now()}`,
                 productId: productId,
                 productTitle: product.title,
                 productImage: product.imageUrl || 'images/intro.png',
@@ -2168,50 +2190,52 @@ async function loadProductDetails() {
                     { sender: 'buyer', text: initialMsg, timestamp: new Date().toISOString() }
                 ]
             };
-            
-            const chats = JSON.parse(localStorage.getItem('treasured_chats') || '[]');
-            chats.push(chatThread);
-            localStorage.setItem('treasured_chats', JSON.stringify(chats));
-            
-            // Save to server
-            fetch(`${API_BASE_URL}/chats`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(chatThread)
-            }).catch(e => console.error("Error posting chat thread:", e));
 
-            contactForm.style.display = 'none';
-            chatInterface.style.display = 'flex';
-            
-            if (initialMsg) {
-                addChatMessage(initialMsg, 'sent');
-                startChatPolling(currentThreadId, 'buyer');
+            const savedChat = await apiFetch('/chats', {
+                method: 'POST',
+                body: JSON.stringify(payload)
+            });
+
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Start Chat';
+            }
+
+            if (savedChat && savedChat.id) {
+                activateProductChatUI(savedChat);
+            } else {
+                alert('Could not start chat right now. Please try again in a moment.');
             }
         });
-        
-        const handleSend = () => {
+
+        let sendingProductMsg = false;
+        const handleSend = async () => {
+            if (sendingProductMsg || !currentThreadId) return;
             const userMsg = chatInput.value.trim();
-            if (userMsg) {
-                addChatMessage(userMsg, 'sent');
-                chatInput.value = '';
-                
-                // Update thread in localStorage
-                const currentChats = JSON.parse(localStorage.getItem('treasured_chats') || '[]');
-                const t = currentChats.find(x => x.id === currentThreadId);
-                if (t) {
-                    t.messages.push({ sender: 'buyer', text: userMsg, timestamp: new Date().toISOString() });
-                    localStorage.setItem('treasured_chats', JSON.stringify(currentChats));
-                    
-                    // Save to server
-                    fetch(`${API_BASE_URL}/chats`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(t)
-                    }).catch(e => console.error("Error posting message:", e));
-                }
+            if (!userMsg) return;
+
+            sendingProductMsg = true;
+            chatInput.value = '';
+            if (chatSendBtn) chatSendBtn.disabled = true;
+
+            // Optimistic render so typing feels instant
+            const localChats = JSON.parse(localStorage.getItem('treasured_chats') || '[]');
+            const cached = localChats.find(x => x.id === currentThreadId);
+            const optimisticList = cached ? [...(cached.messages || []), { sender: 'buyer', text: userMsg, timestamp: new Date().toISOString() }] : [{ sender: 'buyer', text: userMsg, timestamp: new Date().toISOString() }];
+            renderChatMessagesList(chatMessages, optimisticList, 'buyer', true);
+
+            const updated = await sendChatMessageToServer(currentThreadId, userMsg);
+            sendingProductMsg = false;
+            if (chatSendBtn) chatSendBtn.disabled = false;
+
+            if (updated) {
+                renderChatMessagesList(chatMessages, updated.messages || [], 'buyer', true);
+            } else {
+                chatInput.value = userMsg;
+                if (cached) renderChatMessagesList(chatMessages, cached.messages || [], 'buyer', true);
             }
         };
-        
+
         chatSendBtn.addEventListener('click', handleSend);
         chatInput.addEventListener('keypress', (e) => {
             if (e.key === 'Enter') {
@@ -2358,153 +2382,118 @@ async function loadHomeProducts() {
     });
 }
 
-// Function to load and manage seller chats in the Dashboard
-async function loadDashboardChats() {
-    const chatList = document.getElementById('dashboard-chats-list');
-    if (!chatList) return;
+// Shared Chat Helpers & Live Polling State
+let chatPollingInterval = null;
+let inboxPollingInterval = null;
+let activeChatThreadId = null;
+const lastRenderedMsgSig = {};
 
-    chatList.innerHTML = '<p class="text-center w-100">Loading chats...</p>';
-
-    let chats = [];
-    try {
-        chats = await apiFetch('/chats');
-    } catch(err) {
-        console.error("Failed to load chats from server", err);
+function stopChatPolling() {
+    if (chatPollingInterval) {
+        clearInterval(chatPollingInterval);
+        chatPollingInterval = null;
     }
-    
-    // Filter for chats where the current user is the seller
-    const sellerChats = chats.filter(c => c.sellerId === state.user.id);
-    
-    // Cache locally for fast UI updates
-    localStorage.setItem('treasured_chats', JSON.stringify(chats));
+}
 
-    if (sellerChats.length === 0) {
-        chatList.innerHTML = '<p class="text-center text-muted p-4 small">No active conversations yet.</p>';
+function stopInboxPolling() {
+    if (inboxPollingInterval) {
+        clearInterval(inboxPollingInterval);
+        inboxPollingInterval = null;
+    }
+}
+
+function isSellerForChat(chat) {
+    if (!state.user || !chat) return false;
+    const sellerId = chat.sellerId ?? chat.seller;
+    return sellerId != null && Number(sellerId) === Number(state.user.id);
+}
+
+function isBuyerForChat(chat) {
+    if (!state.user || !chat) return false;
+    const buyerId = chat.buyerId ?? chat.buyer;
+    if (buyerId != null && Number(buyerId) === Number(state.user.id)) return true;
+    const userEmail = (state.user.email || '').trim().toLowerCase();
+    const chatEmail = (chat.buyerEmail || '').trim().toLowerCase();
+    return Boolean(userEmail && chatEmail && userEmail === chatEmail);
+}
+
+function getUserChatRole(chat) {
+    return isSellerForChat(chat) ? 'seller' : 'buyer';
+}
+
+function syncChatCache(chatOrList, replaceAll = false) {
+    if (replaceAll && Array.isArray(chatOrList)) {
+        localStorage.setItem('treasured_chats', JSON.stringify(chatOrList));
+        return;
+    }
+    if (!chatOrList || !chatOrList.id) return;
+    const chats = JSON.parse(localStorage.getItem('treasured_chats') || '[]');
+    const idx = chats.findIndex(c => c.id === chatOrList.id);
+    if (idx !== -1) {
+        chats[idx] = chatOrList;
+    } else {
+        chats.unshift(chatOrList);
+    }
+    localStorage.setItem('treasured_chats', JSON.stringify(chats));
+}
+
+function formatChatTime(isoString) {
+    if (!isoString) return '';
+    const d = new Date(isoString);
+    if (isNaN(d.getTime())) return '';
+    const now = new Date();
+    const sameDay = d.toDateString() === now.toDateString();
+    const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (sameDay) return timeStr;
+    return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${timeStr}`;
+}
+
+function getMessageSignature(messages) {
+    const list = Array.isArray(messages) ? messages : [];
+    const last = list.length ? list[list.length - 1] : null;
+    return `${list.length}:${last ? `${last.id || ''}|${last.timestamp || ''}|${last.text || ''}` : ''}`;
+}
+
+function renderChatMessagesList(msgGrid, messages, selfRole, forceScroll = false) {
+    if (!msgGrid) return;
+    const list = Array.isArray(messages) ? messages : [];
+    const sig = getMessageSignature(list);
+    if (!forceScroll && msgGrid.id && lastRenderedMsgSig[msgGrid.id] === sig) {
+        return;
+    }
+    if (msgGrid.id) {
+        lastRenderedMsgSig[msgGrid.id] = sig;
+    }
+
+    const isAtBottom = msgGrid.scrollHeight - msgGrid.scrollTop <= msgGrid.clientHeight + 60;
+    msgGrid.innerHTML = '';
+
+    if (list.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'text-center text-muted small my-auto py-4';
+        empty.textContent = 'No messages yet. Start the conversation below.';
+        msgGrid.appendChild(empty);
         return;
     }
 
-    chatList.innerHTML = '';
-    sellerChats.forEach(chat => {
-        const lastMsg = chat.messages[chat.messages.length - 1];
-        const lastMsgText = lastMsg ? lastMsg.text : 'No messages yet';
-        
-        const chatItem = document.createElement('div');
-        chatItem.className = 'p-3 border-bottom chat-inbox-item';
-        chatItem.style.cursor = 'pointer';
-        chatItem.style.transition = 'background-color 0.2s';
-        chatItem.innerHTML = `
-            <div class="d-flex align-items-center gap-3">
-                <img src="${chat.productImage || 'images/intro.png'}" style="width: 45px; height: 45px; object-fit: cover; border-radius: 8px;">
-                <div class="flex-grow-1 min-w-0">
-                    <div class="d-flex justify-content-between align-items-center mb-1">
-                        <h6 class="mb-0 fw-bold text-truncate" style="font-size: 14px; max-width: 120px;">${chat.buyerName}</h6>
-                        <span class="text-muted" style="font-size: 10px;">${lastMsg ? new Date(lastMsg.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : ''}</span>
-                    </div>
-                    <p class="text-muted text-truncate mb-0" style="font-size: 12px; font-weight: 500; color: var(--sage-green) !important;">${chat.productTitle}</p>
-                    <p class="text-muted text-truncate mb-0" style="font-size: 11px;">${lastMsgText}</p>
-                </div>
-            </div>
-        `;
-        
-        chatItem.addEventListener('mouseenter', () => chatItem.style.backgroundColor = '#f1f5f0');
-        chatItem.addEventListener('mouseleave', () => {
-            if (!chatItem.classList.contains('active-chat-item')) {
-                chatItem.style.backgroundColor = 'transparent';
-            }
-        });
-        
-        chatItem.addEventListener('click', () => {
-            document.querySelectorAll('.chat-inbox-item').forEach(el => {
-                el.classList.remove('active-chat-item');
-                el.style.backgroundColor = 'transparent';
-            });
-            chatItem.classList.add('active-chat-item');
-            chatItem.style.backgroundColor = '#e8efe7';
-            
-            openSellerChat(chat.id);
-        });
-        
-        chatList.appendChild(chatItem);
-    });
-}
-
-async function openSellerChat(threadId) {
-    const container = document.getElementById('active-chat-container');
-    const noChat = document.getElementById('no-chat-selected');
-    if (!container || !noChat) return;
-    
-    container.classList.remove('d-none');
-    container.style.display = 'flex';
-    noChat.classList.add('d-none');
-    noChat.style.display = 'none';
-    
-    const chats = JSON.parse(localStorage.getItem('treasured_chats') || '[]');
-    const chat = chats.find(c => c.id === threadId);
-    if (!chat) return;
-    
-    document.getElementById('chat-buyer-name').innerText = chat.buyerName;
-    document.getElementById('chat-product-title').innerText = `Regarding: ${chat.productTitle}`;
-    
-    // Fetch product details to check sold status
-    let product = null;
-    try {
-        product = await apiFetch(`/products/${chat.productId}`);
-    } catch(err) {
-        console.error("Error fetching product details", err);
-    }
-    
-    const isSold = product && (product.sold === true || product.status === 'sold');
-    const statusBtn = document.getElementById('seller-deal-status-btn');
-    const sendBtn = document.getElementById('dash-chat-send-btn');
-    const chatInput = document.getElementById('dash-chat-input');
-    
-    if (isSold) {
-        if (statusBtn) {
-            statusBtn.innerHTML = `<i class="fa-solid fa-circle-check me-1"></i> Deal Finalized`;
-            statusBtn.className = "btn btn-sm btn-success rounded-pill px-3 py-1 fw-500";
-        }
-        if (chatInput) {
-            chatInput.disabled = true;
-            chatInput.placeholder = "This listing is closed.";
-        }
-        if (sendBtn) {
-            sendBtn.disabled = true;
-        }
-    } else {
-        if (statusBtn) {
-            statusBtn.innerHTML = `<i class="fa-solid fa-clock me-1"></i> Awaiting Buyer Checkout`;
-            statusBtn.className = "btn btn-sm btn-outline-gold rounded-pill px-3 py-1 fw-500";
-        }
-        if (chatInput) {
-            chatInput.disabled = false;
-            chatInput.placeholder = "Type a message...";
-        }
-        if (sendBtn) {
-            sendBtn.disabled = false;
-        }
-    }
-    
-    const msgGrid = document.getElementById('dashboard-chat-messages');
-    msgGrid.innerHTML = '';
-    
-    chat.messages.forEach(msg => {
+    list.forEach(msg => {
         const msgDiv = document.createElement('div');
-        msgDiv.style.maxWidth = '75%';
+        msgDiv.style.maxWidth = '78%';
         msgDiv.style.padding = '8px 12px';
         msgDiv.style.borderRadius = '15px';
-        msgDiv.style.fontSize = '13px';
-        
-        // Handle message rendering based on sender
+        msgDiv.style.fontSize = '13.5px';
+        msgDiv.style.wordBreak = 'break-word';
+
         if (msg.sender === 'system') {
             msgDiv.style.backgroundColor = '#fff3cd';
             msgDiv.style.color = '#856404';
             msgDiv.style.border = '1px solid #ffeeba';
             msgDiv.style.alignSelf = 'center';
-            msgDiv.style.maxWidth = '90%';
+            msgDiv.style.maxWidth = '92%';
             msgDiv.style.borderRadius = '8px';
             msgDiv.style.textAlign = 'center';
             msgDiv.style.fontWeight = '500';
-        } else if (msg.sender === 'seller') {
+        } else if (msg.sender === selfRole) {
             msgDiv.style.backgroundColor = 'var(--sage-green)';
             msgDiv.style.color = 'white';
             msgDiv.style.alignSelf = 'flex-end';
@@ -2515,118 +2504,104 @@ async function openSellerChat(threadId) {
             msgDiv.style.alignSelf = 'flex-start';
             msgDiv.style.borderBottomLeftRadius = '4px';
         }
-        msgDiv.innerText = msg.text;
+
+        const textEl = document.createElement('div');
+        textEl.textContent = msg.text || '';
+        msgDiv.appendChild(textEl);
+
+        const timeLabel = formatChatTime(msg.timestamp);
+        if (timeLabel) {
+            const timeEl = document.createElement('div');
+            timeEl.style.fontSize = '10px';
+            timeEl.style.marginTop = '3px';
+            timeEl.style.opacity = '0.72';
+            timeEl.style.textAlign = msg.sender === selfRole ? 'right' : 'left';
+            timeEl.textContent = timeLabel;
+            msgDiv.appendChild(timeEl);
+        }
+
         msgGrid.appendChild(msgDiv);
     });
-    
-    msgGrid.scrollTop = msgGrid.scrollHeight;
-    
-    if (isSold) return; // Stop binding input events if deal is closed
-    
-    // Start live polling for new incoming messages!
-    startChatPolling(threadId, 'seller');
-    
-    const handleSellerSend = () => {
-        const text = chatInput.value.trim();
-        if (!text) return;
-        
-        chatInput.value = '';
-        
-        // Append sent message to local thread list
-        const updatedChats = JSON.parse(localStorage.getItem('treasured_chats') || '[]');
-        const targetChat = updatedChats.find(c => c.id === threadId);
-        if (targetChat) {
-            targetChat.messages.push({
-                sender: 'seller',
-                text: text,
-                timestamp: new Date().toISOString()
-            });
-            localStorage.setItem('treasured_chats', JSON.stringify(updatedChats));
-            
-            // Save to server
-            fetch(`${API_BASE_URL}/chats`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(targetChat)
-            }).catch(e => console.error("Error posting seller message:", e));
-        }
-        
-        // Re-render chat and inbox lists
-        openSellerChat(threadId);
-        loadDashboardChats();
-    };
-    
-    // Replace listener with clean node clone to prevent multiple registrations
-    const newSendBtn = sendBtn.cloneNode(true);
-    sendBtn.parentNode.replaceChild(newSendBtn, sendBtn);
-    
-    newSendBtn.addEventListener('click', handleSellerSend);
-    
-    const handleKeyPress = (e) => {
-        if (e.key === 'Enter') {
-            e.preventDefault();
-            handleSellerSend();
-        }
-    };
-    chatInput.removeEventListener('keypress', handleKeyPress);
-    chatInput.addEventListener('keypress', handleKeyPress);
+
+    if (forceScroll || isAtBottom) {
+        msgGrid.scrollTop = msgGrid.scrollHeight;
+    }
 }
 
-// Function to load and manage buyer chats in the Favorites page
-async function loadBuyerChats() {
-    const chatList = document.getElementById('buyer-chats-list');
-    if (!chatList) return;
+async function sendChatMessageToServer(threadId, text, senderOverride = null) {
+    if (!threadId || !text || !text.trim()) return null;
+    const payload = { text: text.trim() };
+    if (senderOverride) payload.sender = senderOverride;
 
-    chatList.innerHTML = '<p class="text-center w-100">Loading chats...</p>';
+    const updated = await apiFetch(`/chats/${encodeURIComponent(threadId)}/messages`, {
+        method: 'POST',
+        body: JSON.stringify(payload)
+    });
 
-    let chats = [];
-    try {
-        chats = await apiFetch('/chats');
-    } catch(err) {
-        console.error("Failed to load chats from server", err);
+    if (updated && updated.id) {
+        syncChatCache(updated);
+        return updated;
     }
 
-    // Filter for chats belonging to this buyer (via email)
-    const buyerChats = chats.filter(c => c.buyerEmail === (state.user ? state.user.email : ''));
-    
-    // Cache locally for UI rendering/syncing
-    localStorage.setItem('treasured_chats', JSON.stringify(chats));
+    alert('Message failed to send. Please check your connection and try again.');
+    return null;
+}
 
-    if (buyerChats.length === 0) {
-        chatList.innerHTML = '<p class="text-center text-muted p-4 small">No active inquiries yet.</p>';
+function renderInboxListItems(chatListEl, chats, mode, onSelectChat) {
+    if (!chatListEl) return;
+    if (!chats || chats.length === 0) {
+        chatListEl.innerHTML = `<p class="text-center text-muted p-4 small">${mode === 'buyer' ? 'No active inquiries yet.' : 'No active conversations yet.'}</p>`;
         return;
     }
 
-    chatList.innerHTML = '';
-    buyerChats.forEach(chat => {
-        const lastMsg = chat.messages[chat.messages.length - 1];
+    chatListEl.innerHTML = '';
+    chats.forEach(chat => {
+        const msgs = Array.isArray(chat.messages) ? chat.messages : [];
+        const lastMsg = msgs.length ? msgs[msgs.length - 1] : null;
         const lastMsgText = lastMsg ? lastMsg.text : 'No messages yet';
-        
+        const isSeller = isSellerForChat(chat);
+        const displayName = (mode === 'buyer' || !isSeller)
+            ? (chat.sellerName || 'Seller of Dress')
+            : (chat.buyerName || 'Buyer');
+        const roleTag = mode === 'dashboard'
+            ? `<span class="badge rounded-pill ms-1" style="font-size: 9px; background-color: ${isSeller ? '#eef4ee' : '#fbf6ea'}; color: ${isSeller ? 'var(--sage-green)' : '#8d7330'};">${isSeller ? 'Selling' : 'Buying'}</span>`
+            : '';
+
         const chatItem = document.createElement('div');
         chatItem.className = 'p-3 border-bottom chat-inbox-item';
+        chatItem.dataset.chatId = chat.id;
         chatItem.style.cursor = 'pointer';
         chatItem.style.transition = 'background-color 0.2s';
+        if (chat.id === activeChatThreadId) {
+            chatItem.classList.add('active-chat-item');
+            chatItem.style.backgroundColor = '#e8efe7';
+        }
+
         chatItem.innerHTML = `
             <div class="d-flex align-items-center gap-3">
-                <img src="${chat.productImage || 'images/intro.png'}" style="width: 45px; height: 45px; object-fit: cover; border-radius: 8px;">
+                <img src="${resolveImageUrl(chat.productImage || 'images/intro.png')}" style="width: 45px; height: 45px; object-fit: cover; border-radius: 8px;">
                 <div class="flex-grow-1 min-w-0">
-                    <div class="d-flex justify-content-between align-items-center mb-1">
-                        <h6 class="mb-0 fw-bold text-truncate" style="font-size: 14px; max-width: 120px;">Seller of Dress</h6>
-                        <span class="text-muted" style="font-size: 10px;">${lastMsg ? new Date(lastMsg.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : ''}</span>
+                    <div class="d-flex justify-content-between align-items-center mb-1 gap-1">
+                        <h6 class="mb-0 fw-bold text-truncate" style="font-size: 14px; max-width: 150px;">${escapeHtml(displayName)}${roleTag}</h6>
+                        <span class="text-muted flex-shrink-0" style="font-size: 10px;">${lastMsg ? escapeHtml(formatChatTime(lastMsg.timestamp)) : ''}</span>
                     </div>
-                    <p class="text-muted text-truncate mb-0" style="font-size: 12px; font-weight: 500; color: var(--sage-green) !important;">${chat.productTitle}</p>
-                    <p class="text-muted text-truncate mb-0" style="font-size: 11px;">${lastMsgText}</p>
+                    <p class="text-muted text-truncate mb-0" style="font-size: 12px; font-weight: 500; color: var(--sage-green) !important;">${escapeHtml(chat.productTitle || 'Attire Inquiry')}</p>
+                    <p class="text-muted text-truncate mb-0" style="font-size: 11px;">${escapeHtml(lastMsgText)}</p>
                 </div>
             </div>
         `;
-        
-        chatItem.addEventListener('mouseenter', () => chatItem.style.backgroundColor = '#f1f5f0');
+
+        chatItem.addEventListener('mouseenter', () => {
+            if (!chatItem.classList.contains('active-chat-item')) {
+                chatItem.style.backgroundColor = '#f1f5f0';
+            }
+        });
         chatItem.addEventListener('mouseleave', () => {
             if (!chatItem.classList.contains('active-chat-item')) {
                 chatItem.style.backgroundColor = 'transparent';
             }
         });
-        
+
         chatItem.addEventListener('click', () => {
             document.querySelectorAll('.chat-inbox-item').forEach(el => {
                 el.classList.remove('active-chat-item');
@@ -2634,11 +2609,180 @@ async function loadBuyerChats() {
             });
             chatItem.classList.add('active-chat-item');
             chatItem.style.backgroundColor = '#e8efe7';
-            
-            openBuyerChat(chat.id);
+            activeChatThreadId = chat.id;
+            onSelectChat(chat.id);
         });
-        
-        chatList.appendChild(chatItem);
+
+        chatListEl.appendChild(chatItem);
+    });
+}
+
+// Function to load and manage chats in the Dashboard (both Selling and Buying)
+async function loadDashboardChats(silent = false) {
+    const chatList = document.getElementById('dashboard-chats-list');
+    if (!chatList || !state.user) return;
+
+    if (!silent) {
+        chatList.innerHTML = '<p class="text-center w-100 p-3 small text-muted">Loading chats...</p>';
+    }
+
+    const chats = await apiFetch('/chats');
+    if (!Array.isArray(chats)) {
+        if (!silent) {
+            chatList.innerHTML = '<p class="text-center text-muted p-4 small">Unable to load conversations.</p>';
+        }
+        return;
+    }
+
+    const myChats = chats.filter(c => isSellerForChat(c) || isBuyerForChat(c));
+    syncChatCache(myChats, true);
+    renderInboxListItems(chatList, myChats, 'dashboard', (threadId) => {
+        openSellerChat(threadId);
+        if (window.innerWidth < 768) {
+            const activeChat = document.getElementById('active-chat-container');
+            if (activeChat) activeChat.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+    });
+}
+
+async function openSellerChat(threadId) {
+    const container = document.getElementById('active-chat-container');
+    const noChat = document.getElementById('no-chat-selected');
+    if (!container || !noChat) return;
+
+    activeChatThreadId = threadId;
+    container.classList.remove('d-none');
+    container.style.display = 'flex';
+    noChat.classList.add('d-none');
+    noChat.style.display = 'none';
+
+    let chat = await apiFetch(`/chats/${encodeURIComponent(threadId)}`);
+    if (!chat) {
+        const chats = JSON.parse(localStorage.getItem('treasured_chats') || '[]');
+        chat = chats.find(c => c.id === threadId);
+    } else {
+        syncChatCache(chat);
+    }
+    if (!chat) return;
+
+    const selfRole = getUserChatRole(chat);
+    const headerName = selfRole === 'seller' ? (chat.buyerName || 'Buyer') : (chat.sellerName || 'Seller');
+    document.getElementById('chat-buyer-name').innerText = headerName;
+    document.getElementById('chat-product-title').innerText = `Regarding: ${chat.productTitle || 'Attire'}`;
+
+    let product = null;
+    const prodId = chat.productId ?? chat.product;
+    if (prodId) {
+        product = await apiFetch(`/products/${prodId}`);
+    }
+
+    const isSold = product && (product.sold === true || product.status === 'sold');
+    const statusBtn = document.getElementById('seller-deal-status-btn');
+    const sendBtn = document.getElementById('dash-chat-send-btn');
+    const chatInput = document.getElementById('dash-chat-input');
+
+    if (isSold) {
+        if (statusBtn) {
+            statusBtn.innerHTML = `<i class="fa-solid fa-circle-check me-1"></i> Deal Finalized`;
+            statusBtn.className = "btn btn-sm btn-success rounded-pill px-3 py-1 fw-500";
+        }
+        if (chatInput) {
+            chatInput.disabled = true;
+            chatInput.placeholder = "This listing is closed.";
+        }
+        if (sendBtn) sendBtn.disabled = true;
+    } else {
+        if (statusBtn) {
+            statusBtn.innerHTML = selfRole === 'seller'
+                ? `<i class="fa-solid fa-clock me-1"></i> Awaiting Buyer Checkout`
+                : `<i class="fa-regular fa-comments me-1"></i> Active Inquiry`;
+            statusBtn.className = "btn btn-sm btn-outline-gold rounded-pill px-3 py-1 fw-500";
+        }
+        if (chatInput) {
+            chatInput.disabled = false;
+            chatInput.placeholder = "Type a message...";
+        }
+        if (sendBtn) sendBtn.disabled = false;
+    }
+
+    const msgGrid = document.getElementById('dashboard-chat-messages');
+    renderChatMessagesList(msgGrid, chat.messages || [], selfRole, true);
+
+    if (isSold) {
+        stopChatPolling();
+        return;
+    }
+
+    startChatPolling(threadId, selfRole, 'dashboard-chat-messages');
+    startInboxPolling('dashboard');
+
+    let isSending = false;
+    const handleDashboardSend = async () => {
+        if (isSending) return;
+        const text = chatInput.value.trim();
+        if (!text) return;
+
+        isSending = true;
+        chatInput.value = '';
+        if (sendBtn) sendBtn.disabled = true;
+
+        // Optimistic render
+        const localChats = JSON.parse(localStorage.getItem('treasured_chats') || '[]');
+        const currentLocal = localChats.find(c => c.id === threadId);
+        const prevMessages = currentLocal ? (currentLocal.messages || []) : (chat.messages || []);
+        renderChatMessagesList(msgGrid, [...prevMessages, { sender: selfRole, text, timestamp: new Date().toISOString() }], selfRole, true);
+
+        const updated = await sendChatMessageToServer(threadId, text);
+        isSending = false;
+        if (sendBtn) sendBtn.disabled = false;
+
+        if (updated) {
+            renderChatMessagesList(msgGrid, updated.messages || [], selfRole, true);
+            loadDashboardChats(true);
+        } else {
+            chatInput.value = text;
+            renderChatMessagesList(msgGrid, prevMessages, selfRole, true);
+        }
+    };
+
+    if (sendBtn) {
+        sendBtn.onclick = handleDashboardSend;
+    }
+    if (chatInput) {
+        chatInput.onkeydown = (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                handleDashboardSend();
+            }
+        };
+    }
+}
+
+// Function to load and manage buyer chats in the Favorites page
+async function loadBuyerChats(silent = false) {
+    const chatList = document.getElementById('buyer-chats-list');
+    if (!chatList) return;
+
+    if (!silent) {
+        chatList.innerHTML = '<p class="text-center w-100 p-3 small text-muted">Loading chats...</p>';
+    }
+
+    const chats = await apiFetch('/chats');
+    if (!Array.isArray(chats)) {
+        if (!silent) {
+            chatList.innerHTML = '<p class="text-center text-muted p-4 small">Unable to load inquiries.</p>';
+        }
+        return;
+    }
+
+    const buyerChats = chats.filter(c => isBuyerForChat(c));
+    syncChatCache(chats, true);
+    renderInboxListItems(chatList, buyerChats, 'buyer', (threadId) => {
+        openBuyerChat(threadId);
+        if (window.innerWidth < 768) {
+            const activeChat = document.getElementById('buyer-active-chat-container');
+            if (activeChat) activeChat.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
     });
 }
 
@@ -2646,33 +2790,37 @@ async function openBuyerChat(threadId) {
     const container = document.getElementById('buyer-active-chat-container');
     const noChat = document.getElementById('buyer-no-chat-selected');
     if (!container || !noChat) return;
-    
+
+    activeChatThreadId = threadId;
     container.classList.remove('d-none');
     container.style.display = 'flex';
     noChat.classList.add('d-none');
     noChat.style.display = 'none';
-    
-    const chats = JSON.parse(localStorage.getItem('treasured_chats') || '[]');
-    const chat = chats.find(c => c.id === threadId);
+
+    let chat = await apiFetch(`/chats/${encodeURIComponent(threadId)}`);
+    if (!chat) {
+        const chats = JSON.parse(localStorage.getItem('treasured_chats') || '[]');
+        chat = chats.find(c => c.id === threadId);
+    } else {
+        syncChatCache(chat);
+    }
     if (!chat) return;
-    
-    document.getElementById('buyer-chat-title').innerText = `Seller of the Dress`;
-    document.getElementById('buyer-chat-product').innerText = `Regarding: ${chat.productTitle}`;
-    
+
+    document.getElementById('buyer-chat-title').innerText = chat.sellerName || 'Seller of the Dress';
+    document.getElementById('buyer-chat-product').innerText = `Regarding: ${chat.productTitle || 'Attire'}`;
+
     const proceedBtn = document.getElementById('buyer-proceed-deal-btn');
     const sendBtn = document.getElementById('buyer-chat-send-btn');
     const chatInput = document.getElementById('buyer-chat-input');
-    
-    // Fetch product details to check sold status
+
     let product = null;
-    try {
-        product = await apiFetch(`/products/${chat.productId}`);
-    } catch(err) {
-        console.error("Error fetching product details", err);
+    const prodId = chat.productId ?? chat.product;
+    if (prodId) {
+        product = await apiFetch(`/products/${prodId}`);
     }
-    
+
     const isSold = product && (product.sold === true || product.status === 'sold');
-    
+
     if (isSold) {
         if (proceedBtn) {
             proceedBtn.disabled = true;
@@ -2683,9 +2831,7 @@ async function openBuyerChat(threadId) {
             chatInput.disabled = true;
             chatInput.placeholder = "This listing is now closed.";
         }
-        if (sendBtn) {
-            sendBtn.disabled = true;
-        }
+        if (sendBtn) sendBtn.disabled = true;
     } else {
         if (proceedBtn) {
             proceedBtn.disabled = false;
@@ -2699,77 +2845,38 @@ async function openBuyerChat(threadId) {
             chatInput.disabled = false;
             chatInput.placeholder = "Type a message...";
         }
-        if (sendBtn) {
-            sendBtn.disabled = false;
-        }
+        if (sendBtn) sendBtn.disabled = false;
     }
-    
+
     const msgGrid = document.getElementById('buyer-chat-messages');
-    msgGrid.innerHTML = '';
-    
-    chat.messages.forEach(msg => {
-        const msgDiv = document.createElement('div');
-        msgDiv.style.maxWidth = '75%';
-        msgDiv.style.padding = '8px 12px';
-        msgDiv.style.borderRadius = '15px';
-        msgDiv.style.fontSize = '13px';
-        
-        // Handle message rendering based on sender
-        if (msg.sender === 'system') {
-            msgDiv.style.backgroundColor = '#fff3cd';
-            msgDiv.style.color = '#856404';
-            msgDiv.style.border = '1px solid #ffeeba';
-            msgDiv.style.alignSelf = 'center';
-            msgDiv.style.maxWidth = '90%';
-            msgDiv.style.borderRadius = '8px';
-            msgDiv.style.textAlign = 'center';
-            msgDiv.style.fontWeight = '500';
-        } else if (msg.sender === 'buyer') {
-            msgDiv.style.backgroundColor = 'var(--sage-green)';
-            msgDiv.style.color = 'white';
-            msgDiv.style.alignSelf = 'flex-end';
-            msgDiv.style.borderBottomRightRadius = '4px';
-        } else {
-            msgDiv.style.backgroundColor = '#f1f1f1';
-            msgDiv.style.color = '#333';
-            msgDiv.style.alignSelf = 'flex-start';
-            msgDiv.style.borderBottomLeftRadius = '4px';
-        }
-        msgDiv.innerText = msg.text;
-        msgGrid.appendChild(msgDiv);
-    });
-    
-    msgGrid.scrollTop = msgGrid.scrollHeight;
-    
+    renderChatMessagesList(msgGrid, chat.messages || [], 'buyer', true);
+
     // Bind Proceed to Checkout action
     if (proceedBtn && !isSold && product) {
-        const newProceedBtn = proceedBtn.cloneNode(true);
-        proceedBtn.parentNode.replaceChild(newProceedBtn, proceedBtn);
-        
-        newProceedBtn.addEventListener('click', () => {
+        proceedBtn.onclick = () => {
             const checkoutModalEl = document.getElementById('checkoutModal');
             if (!checkoutModalEl) return;
-            
+
             const chkImg = document.getElementById('chk-product-img');
             const chkTitle = document.getElementById('chk-product-title');
             const chkPrice = document.getElementById('chk-product-price');
             const chkSubtotal = document.getElementById('chk-subtotal');
             const chkTotal = document.getElementById('chk-total');
-            
+
             chkImg.src = resolveImageUrl(product.imageUrl);
             chkTitle.innerText = product.title;
             chkPrice.innerText = `R${product.price}`;
             chkSubtotal.innerText = `R${product.price}`;
-            
+
             const itemPrice = parseFloat(product.price) || 0;
             const courierFee = 99;
             chkTotal.innerText = `R${(itemPrice + courierFee).toFixed(2)}`;
-            
+
             const courierRadio = document.getElementById('del-courier');
             const meetupRadio = document.getElementById('del-meetup');
             const addressBlock = document.getElementById('checkout-address-block');
             const deliveryRow = document.getElementById('chk-delivery-row');
-            
+
             const updateCheckoutPricing = () => {
                 if (courierRadio.checked) {
                     addressBlock.classList.remove('d-none');
@@ -2783,273 +2890,197 @@ async function openBuyerChat(threadId) {
                     document.getElementById('chk-address').required = false;
                 }
             };
-            
-            courierRadio.removeEventListener('change', updateCheckoutPricing);
-            courierRadio.addEventListener('change', updateCheckoutPricing);
-            
-            meetupRadio.removeEventListener('change', updateCheckoutPricing);
-            meetupRadio.addEventListener('change', updateCheckoutPricing);
-            
-            // Show modal
+
+            courierRadio.onchange = updateCheckoutPricing;
+            meetupRadio.onchange = updateCheckoutPricing;
+
             const modal = new bootstrap.Modal(checkoutModalEl);
             modal.show();
-            
-            // Confirm Checkout Button
+
             const confirmBtn = document.getElementById('confirm-checkout-btn');
             confirmBtn.disabled = false;
             confirmBtn.innerText = 'Pay & Confirm Order';
-            
-            const newConfirmBtn = confirmBtn.cloneNode(true);
-            confirmBtn.parentNode.replaceChild(newConfirmBtn, confirmBtn);
-            
-            newConfirmBtn.addEventListener('click', async (e) => {
+
+            confirmBtn.onclick = async (e) => {
                 e.preventDefault();
-                
+
                 const form = document.getElementById('checkout-form');
                 if (form && !form.checkValidity()) {
                     form.reportValidity();
                     return;
                 }
-                
-                newConfirmBtn.disabled = true;
-                newConfirmBtn.innerText = 'Processing Order...';
-                
+
+                confirmBtn.disabled = true;
+                confirmBtn.innerText = 'Processing Order...';
+
                 setTimeout(async () => {
                     const finalPrice = courierRadio.checked ? (itemPrice + 99) : itemPrice;
                     const deliveryMethod = courierRadio.checked ? 'Courier Delivery' : 'Local Meetup/Fitting';
-                    
+
                     try {
-                        // Create Order Record in Firebase Firestore via Express API
-                        await fetch(`${API_BASE_URL}/orders`, {
+                        await apiFetch('/orders', {
                             method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({
-                                buyerId: state.user ? state.user.id : 'anonymous_buyer',
-                                productId: chat.productId,
+                                buyer: state.user ? state.user.id : null,
+                                product: prodId,
                                 totalAmount: finalPrice,
                                 status: 'paid'
                             })
                         });
-                        
-                        // Mark Product status as Sold in Firestore
-                        await fetch(`${API_BASE_URL}/products/${chat.productId}`, {
-                            method: 'PUT',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                sold: true,
-                                status: 'sold'
-                            })
-                        });
-                        
-                        // Append system notification to chat messages history
-                        const finalChats = JSON.parse(localStorage.getItem('treasured_chats') || '[]');
-                        const finalChat = finalChats.find(c => c.id === threadId);
-                        if (finalChat) {
-                            finalChat.messages.push({
-                                sender: 'system',
-                                text: `📢 System: Deal finalized! This dress has been purchased by ${chat.buyerName} via ${deliveryMethod}. The listing is now closed.`,
-                                timestamp: new Date().toISOString()
-                            });
-                            localStorage.setItem('treasured_chats', JSON.stringify(finalChats));
-                        }
-                        
+
+                        await sendChatMessageToServer(
+                            threadId,
+                            `📢 System: Deal finalized! This dress has been purchased by ${chat.buyerName} via ${deliveryMethod}. The listing is now closed.`,
+                            'system'
+                        );
+
                         modal.hide();
                         alert(`Congratulations! Secure purchase completed successfully for ${chat.productTitle}. The listing is now closed.`);
                         openBuyerChat(threadId);
-                        loadBuyerChats();
-                    } catch(err) {
+                        loadBuyerChats(true);
+                    } catch (err) {
                         console.error("Error completing purchase transaction", err);
                         alert("Something went wrong during checkout. Please try again.");
-                        newConfirmBtn.disabled = false;
-                        newConfirmBtn.innerText = 'Pay & Confirm Order';
+                        confirmBtn.disabled = false;
+                        confirmBtn.innerText = 'Pay & Confirm Order';
                     }
-                }, 2000);
-            });
-        });
+                }, 1500);
+            };
+        };
     }
-    
-    if (isSold) return; // Stop binding chat events if deal is closed
-    
-    // Start live polling for new incoming messages!
-    startChatPolling(threadId, 'buyer');
-    
-    // Bind Send actions
-    const handleBuyerSend = () => {
+
+    if (isSold) {
+        stopChatPolling();
+        return;
+    }
+
+    startChatPolling(threadId, 'buyer', 'buyer-chat-messages');
+    startInboxPolling('buyer');
+
+    let isSending = false;
+    const handleBuyerSend = async () => {
+        if (isSending) return;
         const text = chatInput.value.trim();
         if (!text) return;
-        
+
+        isSending = true;
         chatInput.value = '';
-        
-        // Append sent message to local thread list
-        const updatedChats = JSON.parse(localStorage.getItem('treasured_chats') || '[]');
-        const targetChat = updatedChats.find(c => c.id === threadId);
-        if (targetChat) {
-            targetChat.messages.push({
-                sender: 'buyer',
-                text: text,
-                timestamp: new Date().toISOString()
-            });
-            localStorage.setItem('treasured_chats', JSON.stringify(updatedChats));
-            
-            // Save to server
-            fetch(`${API_BASE_URL}/chats`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(targetChat)
-            }).catch(e => console.error("Error posting buyer message:", e));
-        }
-        
-        // Re-render chat and inbox lists
-        openBuyerChat(threadId);
-        loadBuyerChats();
-    };
-    
-    // Replace listener with clean node clone to prevent multiple registrations
-    const newSendBtn = sendBtn.cloneNode(true);
-    sendBtn.parentNode.replaceChild(newSendBtn, sendBtn);
-    
-    newSendBtn.addEventListener('click', handleBuyerSend);
-    
-    const handleKeyPress = (e) => {
-        if (e.key === 'Enter') {
-            e.preventDefault();
-            handleBuyerSend();
+        if (sendBtn) sendBtn.disabled = true;
+
+        const localChats = JSON.parse(localStorage.getItem('treasured_chats') || '[]');
+        const currentLocal = localChats.find(c => c.id === threadId);
+        const prevMessages = currentLocal ? (currentLocal.messages || []) : (chat.messages || []);
+        renderChatMessagesList(msgGrid, [...prevMessages, { sender: 'buyer', text, timestamp: new Date().toISOString() }], 'buyer', true);
+
+        const updated = await sendChatMessageToServer(threadId, text);
+        isSending = false;
+        if (sendBtn) sendBtn.disabled = false;
+
+        if (updated) {
+            renderChatMessagesList(msgGrid, updated.messages || [], 'buyer', true);
+            loadBuyerChats(true);
+        } else {
+            chatInput.value = text;
+            renderChatMessagesList(msgGrid, prevMessages, 'buyer', true);
         }
     };
-    chatInput.removeEventListener('keypress', handleKeyPress);
-    chatInput.addEventListener('keypress', handleKeyPress);
+
+    if (sendBtn) {
+        sendBtn.onclick = handleBuyerSend;
+    }
+    if (chatInput) {
+        chatInput.onkeydown = (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                handleBuyerSend();
+            }
+        };
+    }
 }
 
-// Expose globally
 window.loadBuyerChats = loadBuyerChats;
 window.openBuyerChat = openBuyerChat;
+window.loadDashboardChats = loadDashboardChats;
+window.openSellerChat = openSellerChat;
+window.stopChatPolling = stopChatPolling;
+window.stopInboxPolling = stopInboxPolling;
+window.startInboxPolling = startInboxPolling;
 
-// Real-time chat polling state
-let chatPollingInterval = null;
+// Live HTTP Polling for active conversation (2.5s) and inbox thread list (6s)
+let isPollingActiveChat = false;
+function startChatPolling(threadId, role, containerId = null) {
+    stopChatPolling();
+    if (!threadId) return;
 
-// Function to start real-time polling for an active chat
-function startChatPolling(threadId, role) {
-    if (chatPollingInterval) {
-        clearInterval(chatPollingInterval);
-    }
-    
+    const targetId = containerId || (role === 'seller'
+        ? 'dashboard-chat-messages'
+        : (document.getElementById('buyer-chat-messages') ? 'buyer-chat-messages' : 'chat-messages'));
+
     chatPollingInterval = setInterval(async () => {
+        if (document.hidden || isPollingActiveChat) return;
+        isPollingActiveChat = true;
         try {
-            const chat = await apiFetch(`/chats/${threadId}`);
-            if (chat && chat.messages) {
-                // Read local thread state to see if messages count changed
-                const localChats = JSON.parse(localStorage.getItem('treasured_chats') || '[]');
-                const idx = localChats.findIndex(c => c.id === threadId);
-                
-                // If there are new messages, sync local and re-render messages grid
-                if (idx === -1 || localChats[idx].messages.length !== chat.messages.length) {
-                    if (idx !== -1) {
-                        localChats[idx] = chat;
-                    } else {
-                        localChats.push(chat);
+            const chat = await apiFetch(`/chats/${encodeURIComponent(threadId)}`);
+            if (chat && Array.isArray(chat.messages)) {
+                const targetEl = document.getElementById(targetId);
+                const sig = getMessageSignature(chat.messages);
+                if (targetEl && lastRenderedMsgSig[targetId] !== sig) {
+                    syncChatCache(chat);
+                    renderChatMessagesList(targetEl, chat.messages, role, false);
+                    if (document.getElementById('dashboard-chats-list')) {
+                        loadDashboardChats(true);
                     }
-                    localStorage.setItem('treasured_chats', JSON.stringify(localChats));
-                    
-                    // Trigger UI re-render based on active role
-                    if (role === 'seller') {
-                        renderSellerMessagesOnly(chat);
-                    } else if (role === 'buyer') {
-                        renderBuyerMessagesOnly(chat);
+                    if (document.getElementById('buyer-chats-list')) {
+                        loadBuyerChats(true);
                     }
                 }
             }
-        } catch(err) {
-            // Silently swallow polling errors if server is offline
+        } catch (err) {
+            // Silently swallow transient network polling errors
+        } finally {
+            isPollingActiveChat = false;
         }
-    }, 3000);
+    }, 2500);
+}
+
+let isPollingInbox = false;
+function startInboxPolling(mode) {
+    stopInboxPolling();
+    inboxPollingInterval = setInterval(async () => {
+        if (document.hidden || isPollingInbox) return;
+        isPollingInbox = true;
+        try {
+            if (mode === 'dashboard') {
+                const section = document.getElementById('section-messages');
+                if (section && section.style.display !== 'none') {
+                    await loadDashboardChats(true);
+                }
+            } else if (mode === 'buyer') {
+                const section = document.getElementById('chats-tab-content');
+                if (section && section.style.display !== 'none') {
+                    await loadBuyerChats(true);
+                }
+            }
+        } finally {
+            isPollingInbox = false;
+        }
+    }, 6000);
 }
 
 function renderSellerMessagesOnly(chat) {
     const msgGrid = document.getElementById('dashboard-chat-messages');
-    if (!msgGrid) return;
-    
-    // Check if the scroll position is currently at the bottom
-    const isAtBottom = msgGrid.scrollHeight - msgGrid.scrollTop <= msgGrid.clientHeight + 50;
-    
-    msgGrid.innerHTML = '';
-    chat.messages.forEach(msg => {
-        const msgDiv = document.createElement('div');
-        msgDiv.style.maxWidth = '75%';
-        msgDiv.style.padding = '8px 12px';
-        msgDiv.style.borderRadius = '15px';
-        msgDiv.style.fontSize = '13px';
-        
-        if (msg.sender === 'system') {
-            msgDiv.style.backgroundColor = '#fff3cd';
-            msgDiv.style.color = '#856404';
-            msgDiv.style.border = '1px solid #ffeeba';
-            msgDiv.style.alignSelf = 'center';
-            msgDiv.style.maxWidth = '90%';
-            msgDiv.style.borderRadius = '8px';
-            msgDiv.style.textAlign = 'center';
-            msgDiv.style.fontWeight = '500';
-        } else if (msg.sender === 'seller') {
-            msgDiv.style.backgroundColor = 'var(--sage-green)';
-            msgDiv.style.color = 'white';
-            msgDiv.style.alignSelf = 'flex-end';
-            msgDiv.style.borderBottomRightRadius = '4px';
-        } else {
-            msgDiv.style.backgroundColor = '#f1f1f1';
-            msgDiv.style.color = '#333';
-            msgDiv.style.alignSelf = 'flex-start';
-            msgDiv.style.borderBottomLeftRadius = '4px';
-        }
-        msgDiv.innerText = msg.text;
-        msgGrid.appendChild(msgDiv);
-    });
-    
-    if (isAtBottom) {
-        msgGrid.scrollTop = msgGrid.scrollHeight;
-    }
+    renderChatMessagesList(msgGrid, chat ? chat.messages : [], getUserChatRole(chat), false);
 }
 
 function renderBuyerMessagesOnly(chat) {
-    const msgGrid = document.getElementById('buyer-chat-messages');
-    if (!msgGrid) return;
-    
-    const isAtBottom = msgGrid.scrollHeight - msgGrid.scrollTop <= msgGrid.clientHeight + 50;
-    
-    msgGrid.innerHTML = '';
-    chat.messages.forEach(msg => {
-        const msgDiv = document.createElement('div');
-        msgDiv.style.maxWidth = '75%';
-        msgDiv.style.padding = '8px 12px';
-        msgDiv.style.borderRadius = '15px';
-        msgDiv.style.fontSize = '13px';
-        
-        if (msg.sender === 'system') {
-            msgDiv.style.backgroundColor = '#fff3cd';
-            msgDiv.style.color = '#856404';
-            msgDiv.style.border = '1px solid #ffeeba';
-            msgDiv.style.alignSelf = 'center';
-            msgDiv.style.maxWidth = '90%';
-            msgDiv.style.borderRadius = '8px';
-            msgDiv.style.textAlign = 'center';
-            msgDiv.style.fontWeight = '500';
-        } else if (msg.sender === 'buyer') {
-            msgDiv.style.backgroundColor = 'var(--sage-green)';
-            msgDiv.style.color = 'white';
-            msgDiv.style.alignSelf = 'flex-end';
-            msgDiv.style.borderBottomRightRadius = '4px';
-        } else {
-            msgDiv.style.backgroundColor = '#f1f1f1';
-            msgDiv.style.color = '#333';
-            msgDiv.style.alignSelf = 'flex-start';
-            msgDiv.style.borderBottomLeftRadius = '4px';
-        }
-        msgDiv.innerText = msg.text;
-        msgGrid.appendChild(msgDiv);
-    });
-    
-    if (isAtBottom) {
-        msgGrid.scrollTop = msgGrid.scrollHeight;
-    }
+    const msgGrid = document.getElementById('buyer-chat-messages') || document.getElementById('chat-messages');
+    renderChatMessagesList(msgGrid, chat ? chat.messages : [], 'buyer', false);
 }
+
+window.addEventListener('beforeunload', () => {
+    stopChatPolling();
+    stopInboxPolling();
+});
 
 // --- Notifications System ---
 async function loadNotifications() {
