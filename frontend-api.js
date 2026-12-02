@@ -147,7 +147,98 @@ function collectRealCookies(consentType = 'all') {
 window.collectRealCookies = collectRealCookies;
 
 // Session inactivity timeout (60 minutes)
-const INACTIVITY_TIMEOUT_MS = 60 * 60 * 1000; 
+const INACTIVITY_TIMEOUT_MS = 60 * 60 * 1000;
+const AUTH_RETURN_KEY = 'anothermoment_return_url';
+
+function isAuthPageUrl(url) {
+    if (!url) return false;
+    try {
+        const parsed = new URL(url, window.location.href);
+        const p = parsed.pathname.toLowerCase();
+        return p.endsWith('/login.html') || p === 'login.html' ||
+               p.endsWith('/register.html') || p === 'register.html' ||
+               p.endsWith('/vendor-register.html') || p === 'vendor-register.html';
+    } catch (e) {
+        return /(^|\/)(login|register|vendor-register)\.html/i.test(String(url));
+    }
+}
+
+function isSafeReturnUrl(url) {
+    if (!url || typeof url !== 'string') return false;
+    const trimmed = url.trim();
+    if (!trimmed || /^(javascript|data|vbscript):/i.test(trimmed) || trimmed.startsWith('//')) return false;
+    try {
+        const parsed = new URL(trimmed, window.location.href);
+        if (window.location.protocol !== 'file:' && parsed.origin !== window.location.origin) {
+            return false;
+        }
+        return !isAuthPageUrl(parsed.href);
+    } catch (e) {
+        return false;
+    }
+}
+
+function buildAuthUrl(page, targetUrl = null) {
+    const returnTarget = targetUrl || window.location.href;
+    if (!isSafeReturnUrl(returnTarget)) return page;
+    const sep = page.includes('?') ? '&' : '?';
+    return `${page}${sep}redirect=${encodeURIComponent(returnTarget)}`;
+}
+
+function captureAuthReturnUrl() {
+    if (!isAuthPageUrl(window.location.href)) return;
+    const params = new URLSearchParams(window.location.search);
+    const paramTarget = params.get('redirect') || params.get('next');
+    let chosen = null;
+
+    if (paramTarget && isSafeReturnUrl(paramTarget)) {
+        chosen = paramTarget;
+    } else if (document.referrer && isSafeReturnUrl(document.referrer)) {
+        chosen = document.referrer;
+    }
+
+    if (chosen) {
+        try {
+            sessionStorage.setItem(AUTH_RETURN_KEY, chosen);
+        } catch (e) {}
+    } else {
+        try {
+            const existing = sessionStorage.getItem(AUTH_RETURN_KEY);
+            if (existing && isSafeReturnUrl(existing)) chosen = existing;
+        } catch (e) {}
+    }
+
+    // Preserve redirect target when switching between login.html and register.html
+    if (chosen) {
+        document.querySelectorAll('a[href="register.html"]:not(.btn-list-attire), a[href="login.html"]').forEach(link => {
+            const base = link.getAttribute('href').split('?')[0];
+            link.setAttribute('href', buildAuthUrl(base, chosen));
+        });
+    }
+}
+
+function redirectAfterAuth(fallbackUrl = 'index.html') {
+    const params = new URLSearchParams(window.location.search);
+    let target = params.get('redirect') || params.get('next');
+    if (!isSafeReturnUrl(target)) {
+        try {
+            target = sessionStorage.getItem(AUTH_RETURN_KEY);
+        } catch (e) {}
+    }
+    try {
+        sessionStorage.removeItem(AUTH_RETURN_KEY);
+    } catch (e) {}
+
+    if (isSafeReturnUrl(target)) {
+        window.location.href = target;
+    } else {
+        window.location.href = fallbackUrl;
+    }
+}
+
+window.buildAuthUrl = buildAuthUrl;
+window.captureAuthReturnUrl = captureAuthReturnUrl;
+window.redirectAfterAuth = redirectAfterAuth;
 
 function checkSessionTimeout() {
     let storedUserStr = localStorage.getItem('treasured_user');
@@ -165,7 +256,7 @@ function checkSessionTimeout() {
             // If not already on login page, alert and redirect
             if (!window.location.pathname.endsWith('login.html')) {
                 alert('Your session has expired due to inactivity. Please log in again.');
-                window.location.href = 'login.html';
+                window.location.href = buildAuthUrl('login.html');
             }
             return null; 
         }
@@ -821,8 +912,9 @@ window.handleLogin = function() {
                         localStorage.removeItem('treasured_remember_me');
                     }
                     localStorage.setItem('treasured_user', JSON.stringify(data));
+                    localStorage.setItem('treasured_last_activity', Date.now().toString());
                     collectRealCookies();
-                    window.location.href = 'dashboard.html';
+                    redirectAfterAuth('index.html');
                 } else {
                     const errorData = await response.json().catch(() => ({ error: 'Invalid username or password' }));
                     showError(errorData.error || 'Invalid username or password');
@@ -838,7 +930,7 @@ window.handleLogin = function() {
 // Function to handle register
 function handleRegister() {
     const form = document.getElementById('userRegisterForm') || document.querySelector('.auth-form');
-    if (!form || !window.location.href.includes('register.html')) return;
+    if (!form || !window.location.href.includes('register.html') || /vendor-register\.html/i.test(window.location.pathname)) return;
 
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -909,8 +1001,9 @@ function handleRegister() {
             if (response.ok) {
                 const data = await response.json();
                 localStorage.setItem('treasured_user', JSON.stringify(data));
+                localStorage.setItem('treasured_last_activity', Date.now().toString());
                 collectRealCookies();
-                window.location.href = 'dashboard.html';
+                redirectAfterAuth('index.html');
             } else {
                 const errorData = await response.json().catch(() => ({ error: 'Registration failed' }));
                 showError(errorData.error || 'Registration failed');
@@ -1130,7 +1223,7 @@ function handleListAttire() {
     if (!form) return;
 
     if (!state.user) {
-        window.location.href = 'login.html';
+        window.location.href = buildAuthUrl('login.html');
         return;
     }
 
@@ -1741,9 +1834,10 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (e) {}
     } else {
         if (topBarRight) {
+            const loginHref = isAuthPageUrl(window.location.href) ? 'login.html' : buildAuthUrl('login.html');
             topBarRight.innerHTML = `
                 <div class="top-bar-item sign-in" style="display: flex; align-items: center; gap: 10px;">
-                    <a href="login.html" class="text-decoration-none text-reset" style="color: var(--dark-grey); font-size: 14px; font-weight: 500; display: flex; align-items: center;"><span>Sign In / Register</span></a>
+                    <a href="${loginHref}" class="text-decoration-none text-reset" style="color: var(--dark-grey); font-size: 14px; font-weight: 500; display: flex; align-items: center;"><span>Sign In / Register</span></a>
                     <i class="fa-regular fa-user" style="font-size: 18px; color: var(--gold); display: flex; align-items: center;"></i>
                 </div>
                 <div class="top-bar-item favorites" style="cursor: pointer; display: flex; align-items: center;" title="Favorites">
@@ -1754,6 +1848,10 @@ document.addEventListener('DOMContentLoaded', () => {
             topBarRight.style.display = 'flex';
             topBarRight.style.gap = '20px';
         }
+    }
+
+    if (isAuthPageUrl(window.location.href)) {
+        captureAuthReturnUrl();
     }
 
     setupListAttireButtons();
@@ -1780,7 +1878,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } else if (window.location.pathname.includes('dashboard.html')) {
         if (!state.user) {
             // Redirect to login if accessing dashboard anonymously
-            window.location.href = 'login.html';
+            window.location.href = buildAuthUrl('login.html');
             return;
         }
         loadDashboardStats();
@@ -1932,20 +2030,19 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     } else if (window.location.pathname.includes('login.html')) {
         handleLogin();
+    } else if (window.location.pathname.includes('vendor-register.html')) {
+        handleVendorRegister();
     } else if (window.location.pathname.includes('register.html')) {
         handleRegister();
     } else if (window.location.pathname.includes('list-attire.html')) {
         handleListAttire();
+    } else if (window.location.pathname.includes('list-service.html')) {
+        handleListService();
     } else if (window.location.pathname.includes('product-details.html')) {
         loadProductDetails();
         loadRecentlyViewed();
     } else if (window.location.pathname.includes('favorites.html')) {
         loadFavorites();
-    } else if (window.location.pathname.includes('register.html') || window.location.pathname.includes('vendor-register.html') || window.location.pathname.includes('list-attire.html') || window.location.pathname.includes('list-service.html')) {
-        handleRegister();
-        handleVendorRegister();
-        handleListAttire();
-        handleListService();
     } else if (window.location.pathname === '/' || window.location.pathname.includes('index.html')) {
         loadHomeProducts();
         loadRecentlyViewed();
@@ -2109,14 +2206,20 @@ async function loadProductDetails() {
     const contactSection = document.querySelector('.contact-seller-section');
     if (contactSection) {
         if (!state.user) {
-            // Not logged in: Show Login Banner instead of Form
+            // Not logged in: Show Login Banner instead of Form, returning straight to chat after sign in/up
+            const chatReturnTarget = window.location.href.split('#')[0] + '#contact-seller-section';
+            const chatLoginHref = buildAuthUrl('login.html', chatReturnTarget);
+            const chatRegisterHref = buildAuthUrl('register.html', chatReturnTarget);
             contactSection.innerHTML = `
                 <h2>Contact Seller</h2>
                 <div class="p-4 border rounded-4 text-center bg-white shadow-sm mt-3" style="border: 1px solid #e5e5e5 !important;">
                     <i class="fa-solid fa-lock fa-2x mb-3" style="color: var(--gold);"></i>
                     <h5 class="fw-bold mb-2" style="font-family: 'Playfair Display', serif; color: var(--sage-green); font-size: 18px;">Sign In to Inquire</h5>
                     <p class="small text-muted mb-3">You must be logged in to contact the seller and start a chat thread.</p>
-                    <a href="login.html" class="btn btn-outline-gold rounded-pill px-4 btn-sm" style="font-size: 13px; font-weight: 500;">Sign In / Register</a>
+                    <div class="d-flex justify-content-center gap-2 flex-wrap">
+                        <a href="${chatLoginHref}" class="btn btn-outline-gold rounded-pill px-4 btn-sm" style="font-size: 13px; font-weight: 500;">Sign In</a>
+                        <a href="${chatRegisterHref}" class="btn rounded-pill px-4 btn-sm text-white" style="background-color: var(--sage-green); font-size: 13px; font-weight: 500;">Sign Up</a>
+                    </div>
                 </div>
             `;
         } else if (product.sellerId && Number(product.sellerId) === Number(state.user.id)) {
