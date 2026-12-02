@@ -19,7 +19,7 @@
     <!-- Bootstrap CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <!-- Styles -->
-    <link rel="stylesheet" href="style.css?v=8">
+    <link rel="stylesheet" href="style.css?v=10">
     <link rel="icon" href="images/favicon.png" type="image/png">
 </head>
 
@@ -215,8 +215,11 @@
             </div>
 
             <!-- Results Summary Meta -->
-            <div class="vendor-results-meta">
-                <p>Showing <span class="fw-bold" id="selectedCategoryLabel">all categories</span> in <span class="fw-bold" id="selectedProvinceLabel">all provinces</span></p>
+            <div class="vendor-results-meta d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <p class="mb-0">Showing <span class="fw-bold" id="selectedCategoryLabel">all categories</span> in <span class="fw-bold" id="selectedProvinceLabel">all provinces</span></p>
+                <button type="button" class="btn btn-link p-0 text-decoration-none" onclick="openVendorStatusModal()" style="font-size: 13px; color: #7a6237; font-weight: 500;">
+                    <i class="fa-solid fa-magnifying-glass me-1"></i> Already applied? Check application status
+                </button>
             </div>
 
             <!-- Vendor Cards Grid -->
@@ -318,12 +321,53 @@
             </button>
 
             <!-- Header -->
-            <div class="vendor-req-header">
+            <div class="vendor-req-header" id="vendorReqHeader">
                 <div class="vendor-req-icon">
                     <i class="fa-solid fa-store"></i>
                 </div>
                 <h2 id="reqModalTitle" class="vendor-req-title">Request to Become a Vendor</h2>
-                <p class="vendor-req-subtitle">Fill in your details below and our team will review your application. We'll be in touch within 2–3 business days.</p>
+                <p class="vendor-req-subtitle">Vendor directory listings are <strong>100% free (R0)</strong>. Fill in your details below and our team will review your application within 2–3 business days.</p>
+                <div class="mt-2">
+                    <button type="button" class="btn btn-link p-0 text-decoration-none" onclick="showVendorStatusView()" style="font-size: 13px; color: #7a6237; font-weight: 500;">
+                        Already applied? Check your VR reference status
+                    </button>
+                </div>
+            </div>
+
+            <!-- Application Status Lookup View (hidden by default) -->
+            <div class="d-none" id="vendorStatusLookupBox" style="padding: 8px 0;">
+                <div class="vendor-req-header mb-4">
+                    <div class="vendor-req-icon">
+                        <i class="fa-solid fa-clipboard-check"></i>
+                    </div>
+                    <h2 class="vendor-req-title">Check Application Status</h2>
+                    <p class="vendor-req-subtitle">Enter your application reference (e.g. <strong>VR-123456</strong>) to check review status and directory views.</p>
+                </div>
+                <form onsubmit="checkVendorStatus(event)" class="vendor-req-form">
+                    <div class="vendor-req-field">
+                        <label for="statusRefInput">Application Reference <span class="req-asterisk">*</span></label>
+                        <input type="text" id="statusRefInput" placeholder="e.g. VR-123456" style="text-transform: uppercase;" required>
+                    </div>
+                    <div class="vendor-req-error d-none" id="vendorStatusError">
+                        <i class="fa-solid fa-triangle-exclamation"></i>
+                        <span id="vendorStatusErrorMsg">Reference not found.</span>
+                    </div>
+                    <div class="d-none p-3 rounded-3" id="vendorStatusResult" style="background: #f4f6f4; border: 1px solid #d2ded4; font-family: 'Poppins', sans-serif; font-size: 13.5px; color: #2b3e34;">
+                        <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                            <strong id="stBizName" style="font-size: 15px;">Business Name</strong>
+                            <span id="stBadge" class="badge rounded-pill px-3 py-1">Pending</span>
+                        </div>
+                        <div class="text-muted small mb-2" id="stMeta">Category · Province</div>
+                        <div class="d-flex gap-3 flex-wrap small pt-2 border-top" id="stAnalytics">
+                            <span><strong id="stViews">0</strong> Profile Views</span>
+                            <span><strong id="stLeads">0</strong> Contact Clicks</span>
+                        </div>
+                    </div>
+                    <div class="vendor-req-actions">
+                        <button type="button" class="vendor-req-cancel-btn" onclick="openVendorRequestModal()">Back to Application</button>
+                        <button type="submit" class="vendor-req-submit-btn" id="statusLookupBtn">Check Status</button>
+                    </div>
+                </form>
             </div>
 
             <!-- Success State (hidden by default) -->
@@ -425,9 +469,26 @@
                     </div>
                 </div>
 
-                <div class="vendor-req-field vendor-req-full">
-                    <label for="reqWebsite">Website / Social Media Link <span class="req-optional">(optional)</span></label>
-                    <input type="url" id="reqWebsite" placeholder="https://yourwebsite.co.za or @yourinstagram">
+                <div class="vendor-req-row">
+                    <div class="vendor-req-field">
+                        <label for="reqCity">City / Town <span class="req-optional">(optional)</span></label>
+                        <input type="text" id="reqCity" placeholder="e.g. Johannesburg">
+                    </div>
+                    <div class="vendor-req-field">
+                        <label for="reqInstagram">Instagram Handle <span class="req-optional">(optional)</span></label>
+                        <input type="text" id="reqInstagram" placeholder="@yourbusiness">
+                    </div>
+                </div>
+
+                <div class="vendor-req-row">
+                    <div class="vendor-req-field">
+                        <label for="reqWebsite">Website Link <span class="req-optional">(optional)</span></label>
+                        <input type="text" id="reqWebsite" placeholder="https://yourwebsite.co.za">
+                    </div>
+                    <div class="vendor-req-field">
+                        <label for="reqLogo">Business Logo / Photo <span class="req-optional">(optional)</span></label>
+                        <input type="file" id="reqLogo" accept="image/*" style="padding-top: 10px;">
+                    </div>
                 </div>
 
                 <div class="vendor-req-field vendor-req-full">
@@ -474,7 +535,7 @@
 
     <!-- Bootstrap JS Bundle -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="frontend-api.js?v=19"></script>
+    <script src="frontend-api.js?v=25"></script>
     <script>
         // Directory state (loaded dynamically from database/API)
         let directoryVendors = [];
@@ -517,7 +578,7 @@
 
         // Active Directory Vendors (Live API & Approved Records)
 
-        // Fetch live vendors/services from Django backend API
+        // Fetch live vendors/services from Django backend API (/products + approved /vendor-requests)
         async function loadDirectoryVendors() {
             grid.innerHTML = '<div class="text-center py-5 w-100" style="grid-column: 1 / -1;"><i class="fa-solid fa-spinner fa-spin fa-2x mb-3" style="color: var(--sage-green);"></i><p style="font-family: \'Poppins\', sans-serif; color: #666;">Loading vendors...</p></div>';
             emptyState.classList.add('d-none');
@@ -525,18 +586,17 @@
 
             directoryVendors = [];
             const baseApi = (typeof API_BASE_URL !== 'undefined') ? API_BASE_URL : 'https://djangoapi-treasured-l0xu.onrender.com';
-            
-            try {
-                let products = null;
-                if (typeof apiFetch === 'function') {
-                    products = await apiFetch('/products');
-                } else {
-                    const response = await fetch(`${baseApi}/products`);
-                    if (response.ok) products = await response.json();
-                }
+            const imgResolve = (u) => (typeof resolveImageUrl === 'function' ? resolveImageUrl(u) : u);
 
+            try {
+                const [prodRes, reqRes] = await Promise.allSettled([
+                    (typeof apiFetch === 'function') ? apiFetch('/products') : fetch(`${baseApi}/products`).then(r => r.ok ? r.json() : null),
+                    (typeof apiFetch === 'function') ? apiFetch('/vendor-requests') : fetch(`${baseApi}/vendor-requests`).then(r => r.ok ? r.json() : null)
+                ]);
+
+                const products = prodRes.status === 'fulfilled' ? prodRes.value : null;
                 if (Array.isArray(products) && products.length > 0) {
-                    const backendVendors = products
+                    const backendServices = products
                         .filter(p => p.category === 'Service' || (p.subCategory && p.subCategory.trim() !== '') || p.type === 'service')
                         .map(p => ({
                             id: 'api-' + p.id,
@@ -550,18 +610,39 @@
                             email: p.contact_email || (p.seller ? p.seller.email : ''),
                             website: p.website || '',
                             instagram: p.instagram || '',
-                            image: (p.main_images && p.main_images[0]) || p.imageUrl || ''
+                            image: (p.main_images && p.main_images[0]) ? imgResolve(p.main_images[0]) : (p.imageUrl ? imgResolve(p.imageUrl) : '')
                         }));
+                    directoryVendors.push(...backendServices);
+                }
 
-                    if (backendVendors.length > 0) {
-                        directoryVendors = [...backendVendors];
-                    }
+                const approvedReqs = reqRes.status === 'fulfilled' ? reqRes.value : null;
+                if (Array.isArray(approvedReqs) && approvedReqs.length > 0) {
+                    const dirFromReqs = approvedReqs.map(v => {
+                        const rawImg = v.logo || (Array.isArray(v.portfolio_images) && v.portfolio_images[0]) || '';
+                        const resolvedImg = rawImg ? imgResolve(rawImg) : '';
+                        return {
+                            id: 'vr-' + v.id,
+                            vrId: v.id,
+                            name: v.businessName,
+                            category: v.category,
+                            town: v.city || '',
+                            province: v.province || '',
+                            desc: v.message || '',
+                            phone: v.phone || '',
+                            email: v.email || '',
+                            website: v.website || '',
+                            instagram: v.instagram || '',
+                            logo: resolvedImg,
+                            image: resolvedImg
+                        };
+                    });
+                    directoryVendors.push(...dirFromReqs);
                 }
             } catch (fetchErr) {
                 console.warn('Backend vendor query notice:', fetchErr);
             }
 
-            // Also check for any approved vendor records from local store
+            // Also check for any locally approved vendor records
             try {
                 const localApproved = JSON.parse(localStorage.getItem('anothermoment_approved_vendors') || '[]');
                 if (Array.isArray(localApproved) && localApproved.length > 0) {
@@ -622,22 +703,24 @@
             emptyState.classList.add('d-none');
 
             filtered.forEach(vendor => {
+                const esc = (typeof escapeHtml === 'function') ? escapeHtml : (s => String(s || ''));
                 const card = document.createElement('div');
                 card.className = 'vendor-directory-card';
                 card.setAttribute('data-id', vendor.id);
 
                 const imageHtml = vendor.image ? 
-                    `<img src="${vendor.image}" alt="${vendor.name}" class="vendor-card-img" onerror="this.onerror=null; this.parentElement.innerHTML='<div class=\\'vendor-photo-placeholder\\'><i class=\\'fa-regular fa-image\\'></i></div>';">` :
+                    `<img src="${esc(vendor.image)}" alt="${esc(vendor.name)}" class="vendor-card-img" onerror="this.onerror=null; this.parentElement.innerHTML='<div class=\\'vendor-photo-placeholder\\'><i class=\\'fa-regular fa-image\\'></i></div>';">` :
                     `<div class="vendor-photo-placeholder"><i class="fa-regular fa-image"></i></div>`;
 
+                const locationText = [vendor.town, vendor.province].filter(Boolean).join(', ');
                 card.innerHTML = `
                     <div class="vendor-card-img-wrap">
                         ${imageHtml}
                     </div>
                     <div class="vendor-card-content">
-                        <span class="vendor-category-tag">${vendor.category}</span>
-                        <h3 class="vendor-name-title">${vendor.name}</h3>
-                        <p class="vendor-location-line">${vendor.town}, ${vendor.province}</p>
+                        <span class="vendor-category-tag">${esc(vendor.category)}</span>
+                        <h3 class="vendor-name-title">${esc(vendor.name)}</h3>
+                        <p class="vendor-location-line">${esc(locationText)}</p>
                         <span class="vendor-view-link">View profile &rarr;</span>
                     </div>
                 `;
@@ -700,11 +783,40 @@
         window.resetAllFilters = resetAllFilters;
         if (resetFiltersBtn) resetFiltersBtn.addEventListener('click', resetAllFilters);
 
-        // Modal Logic
+        // Modal Logic & Vendor Lead Analytics
+        let activeVendorVrId = null;
+
+        function trackVendorEvent(vrId, eventName) {
+            if (!vrId) return;
+            const baseApi = (typeof API_BASE_URL !== 'undefined') ? API_BASE_URL : 'https://djangoapi-treasured-l0xu.onrender.com';
+            try {
+                fetch(`${baseApi}/vendor-requests/${vrId}/track`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ event: eventName }),
+                    keepalive: true
+                }).catch(() => {});
+            } catch (err) {}
+        }
+
+        [modalPhoneLink, modalEmailLink, modalWebsiteLink, modalInstagramLink].forEach(el => {
+            if (el) {
+                el.addEventListener('click', () => {
+                    if (activeVendorVrId) trackVendorEvent(activeVendorVrId, 'lead');
+                });
+            }
+        });
+
         function openModal(vendor) {
+            activeVendorVrId = vendor.vrId || null;
+            if (activeVendorVrId) {
+                trackVendorEvent(activeVendorVrId, 'view');
+            }
+
             // Logo handling
-            if (vendor.logo) {
-                modalLogoImg.src = vendor.logo;
+            const logoSrc = vendor.logo || vendor.image || '';
+            if (logoSrc) {
+                modalLogoImg.src = logoSrc;
                 modalLogoImg.classList.remove('d-none');
                 modalLogoText.classList.add('d-none');
             } else {
@@ -807,6 +919,8 @@
         // ── Vendor Request Modal ──────────────────────────────────────────────
         const vendorRequestModal   = document.getElementById('vendorRequestModal');
         const closeRequestModalBtn = document.getElementById('closeRequestModal');
+        const vendorReqHeader      = document.getElementById('vendorReqHeader');
+        const vendorStatusLookupBox = document.getElementById('vendorStatusLookupBox');
         const vendorRequestForm    = document.getElementById('vendorRequestForm');
         const vendorReqSuccess     = document.getElementById('vendorReqSuccess');
         const vendorReqError       = document.getElementById('vendorReqError');
@@ -814,18 +928,146 @@
         const vendorReqSubmitBtn   = document.getElementById('vendorReqSubmitBtn');
         const vendorReqSubmitText  = document.getElementById('vendorReqSubmitText');
         const vendorReqSubmitIcon  = document.getElementById('vendorReqSubmitIcon');
+        let lastVendorRefId = null;
+
+        function generateUniqueVendorRef() {
+            let existingIds = new Set();
+            try {
+                const stored = JSON.parse(localStorage.getItem('anothermoment_vendor_requests') || '[]');
+                stored.forEach(item => {
+                    if (item && item.id) existingIds.add(item.id);
+                });
+            } catch (err) {}
+            if (lastVendorRefId) existingIds.add(lastVendorRefId);
+
+            let candidate = '';
+            for (let attempt = 0; attempt < 25; attempt++) {
+                let num;
+                if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+                    const arr = new Uint32Array(1);
+                    window.crypto.getRandomValues(arr);
+                    num = 100000 + (arr[0] % 900000);
+                } else {
+                    num = Math.floor(100000 + Math.random() * 900000);
+                }
+                candidate = 'VR-' + num;
+                if (!existingIds.has(candidate)) break;
+            }
+            lastVendorRefId = candidate;
+            return candidate;
+        }
 
         function openVendorRequestModal() {
             vendorRequestModal.style.display = 'flex';
             document.body.style.overflow = 'hidden';
-            // Reset form state
+            // Reset form and header state
+            if (vendorStatusLookupBox) vendorStatusLookupBox.classList.add('d-none');
+            if (vendorReqHeader) vendorReqHeader.classList.remove('d-none');
             vendorRequestForm.classList.remove('d-none');
             vendorReqSuccess.classList.add('d-none');
             vendorReqError.classList.add('d-none');
             vendorRequestForm.reset();
+            const successBiz = document.getElementById('successBusinessName');
+            const successRef = document.getElementById('successRefNum');
+            const successMail = document.getElementById('successEmail');
+            if (successBiz) successBiz.textContent = 'your business';
+            if (successRef) successRef.textContent = '—';
+            if (successMail) successMail.textContent = '—';
             vendorReqSubmitText.textContent = 'Submit Application';
             vendorReqSubmitIcon.className = 'fa-solid fa-paper-plane ms-2';
             vendorReqSubmitBtn.disabled = false;
+        }
+
+        function showVendorStatusView() {
+            if (vendorReqHeader) vendorReqHeader.classList.add('d-none');
+            vendorRequestForm.classList.add('d-none');
+            vendorReqSuccess.classList.add('d-none');
+            if (vendorStatusLookupBox) vendorStatusLookupBox.classList.remove('d-none');
+            const errBox = document.getElementById('vendorStatusError');
+            const resBox = document.getElementById('vendorStatusResult');
+            if (errBox) errBox.classList.add('d-none');
+            if (resBox) resBox.classList.add('d-none');
+        }
+
+        function openVendorStatusModal() {
+            vendorRequestModal.style.display = 'flex';
+            document.body.style.overflow = 'hidden';
+            showVendorStatusView();
+        }
+
+        async function checkVendorStatus(e) {
+            e.preventDefault();
+            const refInput = document.getElementById('statusRefInput');
+            const errBox = document.getElementById('vendorStatusError');
+            const errMsg = document.getElementById('vendorStatusErrorMsg');
+            const resBox = document.getElementById('vendorStatusResult');
+            const btn = document.getElementById('statusLookupBtn');
+            const ref = refInput ? refInput.value.trim().toUpperCase() : '';
+            if (!ref) return;
+
+            errBox.classList.add('d-none');
+            resBox.classList.add('d-none');
+            btn.disabled = true;
+            btn.textContent = 'Checking...';
+
+            const baseApi = (typeof API_BASE_URL !== 'undefined') ? API_BASE_URL : 'https://djangoapi-treasured-l0xu.onrender.com';
+            let data = null;
+
+            try {
+                const res = await fetch(`${baseApi}/vendor-requests/status?ref=${encodeURIComponent(ref)}`);
+                if (res.ok) {
+                    data = await res.json();
+                }
+            } catch (err) {}
+
+            // Fallback check in localStorage if server hasn't synced
+            if (!data) {
+                try {
+                    const stored = JSON.parse(localStorage.getItem('anothermoment_vendor_requests') || '[]');
+                    const match = stored.find(item => item.id && item.id.toUpperCase() === ref);
+                    if (match) {
+                        data = {
+                            reference: match.id,
+                            businessName: match.businessName,
+                            category: match.category,
+                            province: match.province,
+                            status: match.status === 'pending_review' ? 'pending' : (match.status || 'pending'),
+                            view_count: 0,
+                            lead_clicks: 0
+                        };
+                    }
+                } catch (e2) {}
+            }
+
+            btn.disabled = false;
+            btn.textContent = 'Check Status';
+
+            if (!data) {
+                errMsg.textContent = `No application found for reference "${ref}".`;
+                errBox.classList.remove('d-none');
+                return;
+            }
+
+            const badge = document.getElementById('stBadge');
+            document.getElementById('stBizName').textContent = data.businessName || ref;
+            document.getElementById('stMeta').textContent = `${data.category || ''} · ${data.province || ''} · ${data.reference || ref}`;
+            document.getElementById('stViews').textContent = data.view_count ?? 0;
+            document.getElementById('stLeads').textContent = data.lead_clicks ?? 0;
+
+            if (data.status === 'approved') {
+                badge.textContent = 'Approved & Live';
+                badge.style.backgroundColor = '#5C7260';
+                badge.style.color = '#ffffff';
+            } else if (data.status === 'rejected') {
+                badge.textContent = 'Not Approved';
+                badge.style.backgroundColor = '#b91c1c';
+                badge.style.color = '#ffffff';
+            } else {
+                badge.textContent = 'Pending Review';
+                badge.style.backgroundColor = '#b39a58';
+                badge.style.color = '#ffffff';
+            }
+            resBox.classList.remove('d-none');
         }
 
         function closeVendorRequestModal() {
@@ -841,7 +1083,10 @@
             const phone        = document.getElementById('reqPhone').value.trim();
             const email        = document.getElementById('reqEmail').value.trim();
             const province     = document.getElementById('reqProvince').value;
+            const city         = document.getElementById('reqCity') ? document.getElementById('reqCity').value.trim() : '';
+            const instagram    = document.getElementById('reqInstagram') ? document.getElementById('reqInstagram').value.trim() : '';
             const website      = document.getElementById('reqWebsite') ? document.getElementById('reqWebsite').value.trim() : '';
+            const logoInput    = document.getElementById('reqLogo');
             const message      = document.getElementById('reqMessage').value.trim();
 
             // Form validation
@@ -864,9 +1109,100 @@
             vendorReqSubmitIcon.className = 'fa-solid fa-spinner fa-spin ms-2';
             vendorReqSubmitBtn.disabled = true;
 
-            const refId = 'VR-' + Math.floor(100000 + Math.random() * 900000);
+            let refId = generateUniqueVendorRef();
+            const baseApi = (typeof API_BASE_URL !== 'undefined') ? API_BASE_URL : 'https://djangoapi-treasured-l0xu.onrender.com';
 
-            // 1. Build application record
+            // Optional business logo/photo upload via Cloudinary endpoint
+            let uploadedLogoUrl = '';
+            if (logoInput && logoInput.files && logoInput.files[0]) {
+                try {
+                    const uploadFd = new FormData();
+                    uploadFd.append('main_images', logoInput.files[0]);
+                    const upRes = await fetch(`${baseApi}/products/upload`, {
+                        method: 'POST',
+                        body: uploadFd
+                    });
+                    if (upRes.ok) {
+                        const upData = await upRes.json();
+                        if (upData.main_images && upData.main_images[0]) {
+                            uploadedLogoUrl = upData.main_images[0];
+                        }
+                    }
+                } catch (upErr) {
+                    console.warn('Logo upload skipped:', upErr);
+                }
+            }
+
+            // 1. Submit free vendor application to Django backend (/vendor-requests)
+            let savedInDb = false;
+            try {
+                const reqRes = await fetch(`${baseApi}/vendor-requests`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        reference: refId,
+                        businessName,
+                        category,
+                        contactName,
+                        phone,
+                        email,
+                        province,
+                        city,
+                        instagram,
+                        website,
+                        logo: uploadedLogoUrl,
+                        message
+                    })
+                });
+                if (reqRes.ok) {
+                    const reqData = await reqRes.json();
+                    if (reqData && reqData.reference) {
+                        refId = reqData.reference;
+                        lastVendorRefId = refId;
+                    }
+                    savedInDb = true;
+                }
+            } catch (dbErr) {
+                console.warn('Vendor request API fallback to contact:', dbErr);
+            }
+
+            // 2. Fallback notification via /contact if /vendor-requests wasn't available
+            if (!savedInDb) {
+                const formattedMessage = [
+                    '=== NEW FREE VENDOR APPLICATION ===',
+                    `Application Reference: ${refId}`,
+                    `Business Name: ${businessName}`,
+                    `Category: ${category}`,
+                    `Province: ${province}`,
+                    `Contact Person: ${contactName}`,
+                    `Phone / WhatsApp: ${phone}`,
+                    `Email: ${email}`,
+                    `Website / Social: ${website || 'Not provided'}`,
+                    '',
+                    'About the Business & Services:',
+                    message,
+                    '',
+                    `Submission Date: ${new Date().toLocaleString('en-ZA')}`,
+                    'Status: Pending Admin Review'
+                ].join('\n');
+
+                try {
+                    await fetch(`${baseApi}/contact`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            firstName: contactName,
+                            lastName: `(Vendor: ${businessName})`,
+                            email: email,
+                            message: formattedMessage
+                        })
+                    });
+                } catch (apiError) {
+                    console.warn('API notification dispatched (saved locally):', apiError);
+                }
+            }
+
+            // 3. Persist locally to vendor requests store
             const applicationRecord = {
                 id: refId,
                 businessName,
@@ -880,50 +1216,12 @@
                 submittedAt: new Date().toISOString(),
                 status: 'pending_review'
             };
-
-            // 2. Persist locally to vendor requests store
             try {
                 const storedRequests = JSON.parse(localStorage.getItem('anothermoment_vendor_requests') || '[]');
                 storedRequests.unshift(applicationRecord);
                 localStorage.setItem('anothermoment_vendor_requests', JSON.stringify(storedRequests));
             } catch (err) {
                 console.warn('LocalStorage save notice:', err);
-            }
-
-            // 3. Dispatch real notification to backend /contact endpoint
-            const formattedMessage = [
-                '=== NEW VENDOR PARTNERSHIP APPLICATION ===',
-                `Application Reference: ${refId}`,
-                `Business Name: ${businessName}`,
-                `Category: ${category}`,
-                `Province: ${province}`,
-                `Contact Person: ${contactName}`,
-                `Phone / WhatsApp: ${phone}`,
-                `Email: ${email}`,
-                `Website / Social: ${website || 'Not provided'}`,
-                '',
-                'About the Business & Services:',
-                message,
-                '',
-                `Submission Date: ${new Date().toLocaleString('en-ZA')}`,
-                'Status: Pending Admin Review'
-            ].join('\n');
-
-            const baseApi = (typeof API_BASE_URL !== 'undefined') ? API_BASE_URL : 'https://djangoapi-treasured-l0xu.onrender.com';
-
-            try {
-                await fetch(`${baseApi}/contact`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        firstName: contactName,
-                        lastName: `(Vendor: ${businessName})`,
-                        email: email,
-                        message: formattedMessage
-                    })
-                });
-            } catch (apiError) {
-                console.warn('API notification dispatched (saved locally):', apiError);
             }
 
             // 4. Update and display success state
@@ -934,6 +1232,7 @@
             if (successRef) successRef.textContent = refId;
             if (successMail) successMail.textContent = email;
 
+            if (vendorReqHeader) vendorReqHeader.classList.add('d-none');
             vendorRequestForm.classList.add('d-none');
             vendorReqSuccess.classList.remove('d-none');
 
@@ -947,6 +1246,9 @@
         window.openVendorRequestModal  = openVendorRequestModal;
         window.closeVendorRequestModal = closeVendorRequestModal;
         window.submitVendorRequest     = submitVendorRequest;
+        window.showVendorStatusView    = showVendorStatusView;
+        window.openVendorStatusModal   = openVendorStatusModal;
+        window.checkVendorStatus       = checkVendorStatus;
 
         // Close on overlay click
         vendorRequestModal.addEventListener('click', (e) => {

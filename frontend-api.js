@@ -1556,7 +1556,7 @@ function handleListService() {
         }
         
         data.sellerId = state.user.id;
-        data.status = 'published'; // Free, so it's instantly published!
+        data.status = 'approved'; // Vendor listings are always free and live immediately!
         
         try {
             const response = await fetch(`${API_BASE_URL}/products`, {
