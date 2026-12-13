@@ -38,6 +38,129 @@ function escapeHtml(str) {
 }
 
 // ==========================================
+// Branded Page & Data Preloader
+// ==========================================
+const AMPreloader = (function () {
+    const tasks = [];
+    const shownAt = Date.now();
+    let hidden = false;
+    let finishScheduled = false;
+    let safetyTimer = null;
+
+    function getOverlay() {
+        return document.getElementById('am-page-preloader');
+    }
+
+    function setText(text) {
+        const el = document.getElementById('am-preloader-status');
+        if (el && text) el.textContent = text;
+    }
+
+    function hide() {
+        if (hidden) return;
+        hidden = true;
+        if (safetyTimer) {
+            clearTimeout(safetyTimer);
+            safetyTimer = null;
+        }
+        const overlay = getOverlay();
+        if (overlay) {
+            overlay.classList.add('is-hidden');
+            overlay.setAttribute('aria-hidden', 'true');
+        }
+    }
+
+    function track(promise) {
+        if (promise && typeof promise.then === 'function') {
+            tasks.push(Promise.resolve(promise).catch(() => null));
+        }
+        return promise;
+    }
+
+    function renderInline(message = 'Loading...') {
+        return `
+            <div class="am-inline-loader" role="status" aria-live="polite">
+                <div class="am-inline-crest">
+                    <span class="am-crest-ring" aria-hidden="true"></span>
+                    <img src="images/favicon.png" alt="Another Moment" class="am-crest-img">
+                </div>
+                <p class="am-inline-text">${escapeHtml(message)}</p>
+            </div>
+        `;
+    }
+
+    function finish(maxWaitMs = null, minShowMs = 220) {
+        if (finishScheduled || hidden) return;
+        finishScheduled = true;
+
+        const hasDataTasks = tasks.length > 0;
+        const effectiveMax = maxWaitMs !== null ? maxWaitMs : (hasDataTasks ? 6500 : 1800);
+
+        const pageLoadPromise = document.readyState === 'complete'
+            ? Promise.resolve()
+            : new Promise(resolve => {
+                window.addEventListener('load', resolve, { once: true });
+                setTimeout(resolve, Math.min(effectiveMax, 3500));
+            });
+
+        const dataPromise = hasDataTasks
+            ? Promise.allSettled(tasks.slice())
+            : Promise.resolve();
+
+        if (safetyTimer) clearTimeout(safetyTimer);
+        safetyTimer = setTimeout(hide, effectiveMax);
+
+        Promise.all([pageLoadPromise, dataPromise]).then(() => {
+            const elapsed = Date.now() - shownAt;
+            const remaining = Math.max(0, minShowMs - elapsed);
+            setTimeout(hide, remaining);
+        });
+    }
+
+    safetyTimer = setTimeout(hide, 7000);
+    window.addEventListener('pageshow', (e) => {
+        if (e.persisted) hide();
+    });
+
+    return { setText, track, hide, finish, renderInline };
+})();
+window.AMPreloader = AMPreloader;
+
+// Silent Mailchimp Registration Verification Trigger (keeps site design unchanged)
+window.triggerMailchimpRegisterForm = function (email, firstName = '', lastName = '') {
+    const cleanEmail = (email || '').trim();
+    if (!cleanEmail) return Promise.resolve(null);
+
+    return new Promise((resolve) => {
+        const cbName = 'mc_reg_cb_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
+        const params = new URLSearchParams({
+            EMAIL: cleanEmail,
+            b_d54b0b960d0387956d7ee9d3f_be05d442ba: '',
+            c: cbName
+        });
+        if (firstName && String(firstName).trim()) params.set('FNAME', String(firstName).trim());
+        if (lastName && String(lastName).trim()) params.set('LNAME', String(lastName).trim());
+
+        const script = document.createElement('script');
+        let done = false;
+        const finish = (res) => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            try { delete window[cbName]; } catch (err) { window[cbName] = undefined; }
+            if (script.parentNode) script.parentNode.removeChild(script);
+            resolve(res || null);
+        };
+
+        const timer = setTimeout(() => finish({ result: 'timeout' }), 2500);
+        window[cbName] = (data) => finish(data);
+        script.onerror = () => finish({ result: 'error' });
+        script.src = `https://anothermoment.us19.list-manage.com/subscribe/post-json?u=d54b0b960d0387956d7ee9d3f&id=be05d442ba&f_id=0062c2e1f0&${params.toString()}`;
+        document.body.appendChild(script);
+    });
+};
+
+// ==========================================
 // Real Cookie Utilities (POPIA & Browser Storage)
 // ==========================================
 function setCookie(name, value, days = 365, path = '/', sameSite = 'Lax') {
@@ -375,7 +498,7 @@ async function loadCategoryProducts(filters = {}) {
     const urlParams = new URLSearchParams(window.location.search);
     const categoryType = urlParams.get('type');
     
-    grid.innerHTML = '<p class="text-center w-100">Loading products...</p>';
+    grid.innerHTML = AMPreloader.renderInline('Loading products...');
     let products = await apiFetch('/products');
     
     if (!products || products.length === 0) {
@@ -740,7 +863,7 @@ async function loadDashboardListings() {
     const grid = document.getElementById('dashboard-listings-grid');
     if (!grid || !state.user) return;
 
-    grid.innerHTML = '<p class="text-center w-100">Loading your listings...</p>';
+    grid.innerHTML = AMPreloader.renderInline('Loading your listings...');
     const products = await apiFetch('/products');
     if (!products) {
         grid.innerHTML = '<p class="text-center w-100">Failed to load listings.</p>';
@@ -817,7 +940,7 @@ async function loadDashboardBookmarks() {
         return;
     }
 
-    grid.innerHTML = '<p class="text-center w-100">Loading your saved items...</p>';
+    grid.innerHTML = AMPreloader.renderInline('Loading your saved items...');
     
     const productPromises = favorites.map(id => apiFetch(`/products/${id}`));
     const products = (await Promise.all(productPromises)).filter(p => p !== null);
@@ -1000,6 +1123,9 @@ function handleRegister() {
             
             if (response.ok) {
                 const data = await response.json();
+                if (!data.mailchimpTriggered && typeof window.triggerMailchimpRegisterForm === 'function') {
+                    await window.triggerMailchimpRegisterForm(email, name, surname);
+                }
                 localStorage.setItem('treasured_user', JSON.stringify(data));
                 localStorage.setItem('treasured_last_activity', Date.now().toString());
                 collectRealCookies();
@@ -1247,7 +1373,7 @@ function handleListAttire() {
         }
 
         // Fetch product and populate
-        apiFetch(`/products/${editId}`).then(product => {
+        return apiFetch(`/products/${editId}`).then(product => {
             if (!product) return alert('Product not found.');
             
             // Populate basic text/email/tel inputs
@@ -1873,7 +1999,8 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     if (window.location.pathname.includes('category.html')) {
-        loadCategoryProducts();
+        AMPreloader.setText('Loading collection...');
+        AMPreloader.track(loadCategoryProducts());
         setupFilters();
     } else if (window.location.pathname.includes('dashboard.html')) {
         if (!state.user) {
@@ -1881,11 +2008,12 @@ document.addEventListener('DOMContentLoaded', () => {
             window.location.href = buildAuthUrl('login.html');
             return;
         }
-        loadDashboardStats();
-        loadDashboardAccount();
-        loadDashboardListings();
-        loadDashboardBookmarks();
-        loadDashboardChats();
+        AMPreloader.setText('Loading your dashboard...');
+        AMPreloader.track(loadDashboardStats());
+        AMPreloader.track(loadDashboardAccount());
+        AMPreloader.track(loadDashboardListings());
+        AMPreloader.track(loadDashboardBookmarks());
+        AMPreloader.track(loadDashboardChats());
         
         // Check if we just returned from a successful Yoco payment
         const urlParams = new URLSearchParams(window.location.search);
@@ -2029,24 +2157,35 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
     } else if (window.location.pathname.includes('login.html')) {
+        AMPreloader.setText('Preparing sign in...');
         handleLogin();
     } else if (window.location.pathname.includes('vendor-register.html')) {
         handleVendorRegister();
     } else if (window.location.pathname.includes('register.html')) {
+        AMPreloader.setText('Preparing registration...');
         handleRegister();
     } else if (window.location.pathname.includes('list-attire.html')) {
-        handleListAttire();
+        AMPreloader.setText('Preparing listing form...');
+        AMPreloader.track(handleListAttire());
     } else if (window.location.pathname.includes('list-service.html')) {
         handleListService();
     } else if (window.location.pathname.includes('product-details.html')) {
-        loadProductDetails();
-        loadRecentlyViewed();
+        AMPreloader.setText('Loading item details...');
+        AMPreloader.track(loadProductDetails());
+        AMPreloader.track(loadRecentlyViewed());
     } else if (window.location.pathname.includes('favorites.html')) {
-        loadFavorites();
+        AMPreloader.setText('Loading your favorites...');
+        AMPreloader.track(loadFavorites());
     } else if (window.location.pathname === '/' || window.location.pathname.includes('index.html')) {
-        loadHomeProducts();
-        loadRecentlyViewed();
+        AMPreloader.setText('Loading curated attire...');
+        AMPreloader.track(loadHomeProducts());
+        AMPreloader.track(loadRecentlyViewed());
+    } else {
+        AMPreloader.setText('Preparing Another Moment...');
     }
+
+    // Finish preloader once DOMContentLoaded subscribers (e.g. dashboard chart, vendors) register their data tasks
+    setTimeout(() => AMPreloader.finish(), 0);
     
     // Global link updates for favorites
     const favLinks = document.querySelectorAll('.top-bar-item.favorites');
@@ -2370,7 +2509,7 @@ async function loadRecentlyViewed() {
     }
 
     section.style.display = 'block';
-    grid.innerHTML = '<p class="text-center w-100">Loading...</p>';
+    grid.innerHTML = AMPreloader.renderInline('Loading recently viewed...');
     
     const productPromises = viewed.map(id => apiFetch(`/products/${id}`));
     const products = (await Promise.all(productPromises)).filter(p => p !== null);
@@ -2411,7 +2550,7 @@ async function loadFavorites() {
         return;
     }
 
-    grid.innerHTML = '<p class="text-center w-100">Loading your favorites...</p>';
+    grid.innerHTML = AMPreloader.renderInline('Loading your favorites...');
     
     const productPromises = favorites.map(id => apiFetch(`/products/${id}`));
     const products = (await Promise.all(productPromises)).filter(p => p !== null);
@@ -2455,11 +2594,11 @@ async function loadHomeProducts() {
     const grid = document.getElementById('recent-outfits-grid');
     if (!grid) return;
 
-    grid.innerHTML = '<p class="text-center w-100">Loading latest outfits...</p>';
+    grid.innerHTML = AMPreloader.renderInline('Loading latest outfits...');
     const products = await apiFetch('/products');
     
     if (!products || products.length === 0) {
-        // Keep static if API fails or is empty for now, or show message
+        grid.innerHTML = '<p class="text-center w-100 text-muted py-4">Featured outfits coming soon.</p>';
         return;
     }
 
@@ -2726,7 +2865,7 @@ async function loadDashboardChats(silent = false) {
     if (!chatList || !state.user) return;
 
     if (!silent) {
-        chatList.innerHTML = '<p class="text-center w-100 p-3 small text-muted">Loading chats...</p>';
+        chatList.innerHTML = AMPreloader.renderInline('Loading conversations...');
     }
 
     const chats = await apiFetch('/chats');
@@ -2867,7 +3006,7 @@ async function loadBuyerChats(silent = false) {
     if (!chatList) return;
 
     if (!silent) {
-        chatList.innerHTML = '<p class="text-center w-100 p-3 small text-muted">Loading chats...</p>';
+        chatList.innerHTML = AMPreloader.renderInline('Loading conversations...');
     }
 
     const chats = await apiFetch('/chats');

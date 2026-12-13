@@ -19,11 +19,23 @@
     <!-- Bootstrap CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <!-- Styles -->
-    <link rel="stylesheet" href="style.css?v=10">
+    <link rel="stylesheet" href="style.css?v=11">
     <link rel="icon" href="images/favicon.png" type="image/png">
 </head>
 
 <body class="dashboard-body">
+    <!-- Branded Page Preloader -->
+    <div id="am-page-preloader" class="am-preloader" role="status" aria-live="polite" aria-label="Loading Another Moment">
+        <div class="am-preloader-inner">
+            <div class="am-preloader-crest">
+                <span class="am-preloader-ring" aria-hidden="true"></span>
+                <img src="images/favicon.png" alt="AM" class="am-preloader-emblem">
+            </div>
+            <img src="images/svg/Another-Moment-Logo-header-1 (1).png" alt="Another Moment" class="am-preloader-wordmark">
+            <div class="am-preloader-bar" aria-hidden="true"><span></span></div>
+            <p class="am-preloader-status" id="am-preloader-status">Preparing your moment...</p>
+        </div>
+    </div>
     <!-- Top Bar -->
     <div class="top-bar">
         <div class="top-bar-container">
@@ -282,18 +294,18 @@
                                 <label class="form-label" style="font-family: 'Poppins', sans-serif; font-size: 14px; color: var(--sage-green); font-weight: 500;">Phone Number</label>
                                 <div class="d-flex gap-2 dash-phone-group">
                                     <select id="dash-country-code" class="form-control p-3 rounded-3 dash-phone-code" style="border: 1px solid #e5e5e5; background-color: #fcfcfc;">
-                                        <option value="+27">🇿🇦 +27</option>
-                                        <option value="+1">🇺🇸 +1</option>
-                                        <option value="+44">🇬🇧 +44</option>
-                                        <option value="+264">🇳🇦 +264</option>
-                                        <option value="+267">🇧🇼 +267</option>
-                                        <option value="+268">🇸🇿 +268</option>
-                                        <option value="+266">🇱🇸 +266</option>
-                                        <option value="+258">🇲🇿 +258</option>
-                                        <option value="+263">🇿🇼 +263</option>
-                                        <option value="+971">🇦🇪 +971</option>
-                                        <option value="+61">🇦🇺 +61</option>
-                                        <option value="+91">🇮🇳 +91</option>
+                                        <option value="+27">ðŸ‡¿ðŸ‡¦ +27</option>
+                                        <option value="+1">ðŸ‡ºðŸ‡¸ +1</option>
+                                        <option value="+44">ðŸ‡¬ðŸ‡§ +44</option>
+                                        <option value="+264">ðŸ‡³ðŸ‡¦ +264</option>
+                                        <option value="+267">ðŸ‡§ðŸ‡¼ +267</option>
+                                        <option value="+268">ðŸ‡¸ðŸ‡¿ +268</option>
+                                        <option value="+266">ðŸ‡±ðŸ‡¸ +266</option>
+                                        <option value="+258">ðŸ‡²ðŸ‡¿ +258</option>
+                                        <option value="+263">ðŸ‡¿ðŸ‡¼ +263</option>
+                                        <option value="+971">ðŸ‡¦ðŸ‡ª +971</option>
+                                        <option value="+61">ðŸ‡¦ðŸ‡º +61</option>
+                                        <option value="+91">ðŸ‡®ðŸ‡³ +91</option>
                                     </select>
                                     <input type="tel" id="dash-phone" class="form-control p-3 rounded-3 flex-grow-1" style="border: 1px solid #e5e5e5; background-color: #fcfcfc;" placeholder="e.g. 821234567" title="Please enter your phone number without the country code">
                                 </div>
@@ -565,7 +577,11 @@
                 }
             }
 
-            initChart();
+            if (window.AMPreloader) {
+                window.AMPreloader.track(initChart());
+            } else {
+                initChart();
+            }
         });
     
     </script>
@@ -611,6 +627,6 @@
         </div>
     </div>
     
-    <script src="frontend-api.js?v=26"></script>
+    <script src="frontend-api.js?v=27"></script>
 </body>
 </html>
